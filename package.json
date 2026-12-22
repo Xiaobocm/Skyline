@@ -63,7 +63,8 @@
     "check:locales": "node scripts/build-locales.mjs --check",
     "build:release": "node scripts/build-release.mjs",
     "test:agents": "node scripts/benchmark-agents.mjs",
-    "check": "node --check src/host.js && node --check src/computer.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node scripts/build-locales.mjs --check"
+    "check": "node --check src/host.js && node --check src/computer.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node scripts/build-locales.mjs --check",
+    "build:zips": "node scripts/build-zips.mjs"
   },
   "dependencies": {
     "koffi": "^3.5.1"

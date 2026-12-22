@@ -16,3 +16,6 @@ coverage/
 dist/
 .DS_Store
 Thumbs.db
+
+# generated release archives (attach to GitHub Releases; rebuild with npm run build:zips)
+release/*.zip

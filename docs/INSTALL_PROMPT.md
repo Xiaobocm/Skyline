@@ -4,13 +4,13 @@ You are an AI assistant helping a user install **Skyline** (`dsh-skyline`), a Wi
 
 ## What you have been given
 
-A Skyline release package with this layout:
+A Skyline release package (usually `Skyline-1.0.0.0.zip`, already extracted) with this layout:
 
 ```text
-release/
-├─ skyline/      DSH-installable plugin body (install this folder)
-├─ language/     Skyline-adapted language packs, one JSON file per language, plus index.json
-└─ PROMPT.md     This installation prompt
+skyline/          DSH-installable plugin body (install this folder)
+language/         Skyline-adapted language packs, one JSON file per language, plus index.json
+PROMPT.md         This installation prompt
+RELEASE_NOTES.md  English release notes for this version
 ```
 
 Skyline version: `1.0.0.0` (package version `1.0.0`). Build date: 2026-12-22.
@@ -28,7 +28,7 @@ Supported host: Windows 10 / 11 with DeepSeek Harness `0.3.0-rc.4`.
    - Expected DSH version: `0.3.0-rc.4` (Skyline's `engines.dsh` is pinned to it).
    - If `dsh` is not found, ask the user to install or upgrade DeepSeek Harness first, or find the `dsh` launcher bundled with their DSH installation.
 3. Ask the user which DSH **profile** to install into (for example `default` or their existing profile name). Do not guess the profile if the user has several; you can inspect their DSH profile list if a command is available, otherwise ask.
-4. Ask the user for the full path to the `release/` folder if it is not already known. Use the folder that contains `skyline/`, `language/` and `PROMPT.md`.
+4. Ask the user for the full path to the extracted package folder if it is not already known. Use the folder that contains `skyline/`, `language/` and `PROMPT.md`. If it is still archived, extract `Skyline-1.0.0.0.zip` first; the `skyline/` folder inside `Skyline-1.0.0.0-plugin.zip` alone is also sufficient for installation.
 
 Never ask the user to paste API keys, tokens or passwords into the chat. Skyline reads model credentials from DSH itself.
 
@@ -43,7 +43,7 @@ dsh plugin --profile <profile-name> add file:<absolute-path-to-release>/skyline
 Rules:
 
 - `<profile-name>` is the DSH profile chosen by the user.
-- `<absolute-path-to-release>` is the folder containing `skyline/`. Use forward slashes or escaped backslashes inside the `file:` URL, for example:
+- `<absolute-path-to-release>` is the extracted folder containing `skyline/`. Use forward slashes or escaped backslashes inside the `file:` URL, for example:
 
   ```powershell
   dsh plugin --profile demo add file:D:/downloads/skyline-release/skyline

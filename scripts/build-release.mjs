@@ -3,9 +3,10 @@
  * Skyline release builder.
  *
  * Produces:
- *   release/skyline/   DSH-installable plugin body (no local assets, no dev folders)
- *   release/PROMPT.md  AI installation prompt (from docs/INSTALL_PROMPT.md)
- *   release/language/  Skyline-adapted language packs + index.json
+ *   release/skyline/             DSH-installable plugin body (no local assets, no dev folders)
+ *   release/PROMPT.md            AI installation prompt (from docs/INSTALL_PROMPT.md)
+ *   release/RELEASE_NOTES.md     English release notes (from docs/RELEASE_NOTES.md)
+ *   release/language/            Skyline-adapted language packs + index.json
  *
  * Run from anywhere: node scripts/build-release.mjs
  */
@@ -58,10 +59,11 @@ function main() {
   if (!existsSync(join(LANG_SRC, 'index.json'))) fail('language/index.json is missing');
   if (!existsSync(join(LANG_SRC, 'en.json')) || !existsSync(join(LANG_SRC, 'zh.json'))) fail('language/en.json and language/zh.json are required');
   if (!existsSync(join(ROOT, 'docs', 'INSTALL_PROMPT.md'))) fail('docs/INSTALL_PROMPT.md is missing (source for release/PROMPT.md)');
+  if (!existsSync(join(ROOT, 'docs', 'RELEASE_NOTES.md'))) fail('docs/RELEASE_NOTES.md is missing (source for release/RELEASE_NOTES.md)');
 
-  // 2. Clean previous release artifacts (keep the folder itself).
+  // 2. Clean previous release artifacts (keep the folder itself and any generated .zip assets).
   mkdirSync(RELEASE, { recursive: true });
-  for (const target of [BODY, LANG_DST, join(RELEASE, 'PROMPT.md')]) rmSync(target, { recursive: true, force: true });
+  for (const target of [BODY, LANG_DST, join(RELEASE, 'PROMPT.md'), join(RELEASE, 'RELEASE_NOTES.md')]) rmSync(target, { recursive: true, force: true });
 
   // 3. Plugin body.
   mkdirSync(BODY, { recursive: true });
@@ -83,9 +85,12 @@ function main() {
     if (name !== 'index.json') langCount++;
   }
 
-  // 5. Install prompt.
+  // 5. Install prompt and English release notes (also shipped inside the plugin body).
   const prompt = readFileSync(join(ROOT, 'docs', 'INSTALL_PROMPT.md'), 'utf8').trim() + '\n';
   writeFileSync(join(RELEASE, 'PROMPT.md'), prompt, 'utf8');
+  const notes = readFileSync(join(ROOT, 'docs', 'RELEASE_NOTES.md'), 'utf8').trim() + '\n';
+  writeFileSync(join(RELEASE, 'RELEASE_NOTES.md'), notes, 'utf8');
+  writeFileSync(join(BODY, 'RELEASE_NOTES.md'), notes, 'utf8');
 
   // 6. Safety checks: the release must not contain local-only or secret-bearing folders.
   const bodyFiles = walk(BODY);
@@ -97,6 +102,8 @@ function main() {
   console.log(`[release] release/skyline: ${bodyFiles.length} files, ${(total / 1024).toFixed(1)} KiB`);
   console.log(`[release] release/language: ${langCount} packs + index.json`);
   console.log('[release] release/PROMPT.md: written');
+  console.log('[release] release/RELEASE_NOTES.md: written (also inside release/skyline)');
+  console.log('[release] next: npm run build:zips  -> release/Skyline-<version>*.zip');
 }
 
 main();

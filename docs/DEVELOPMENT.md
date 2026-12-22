@@ -198,21 +198,32 @@ Downloaded language packs are validated for JSON shape (`dictionary` must be an 
 
 ```text
 release/
-├─ skyline/          DSH-installable plugin body (src, web, nexa, language, manifest, docs)
-├─ PROMPT.md         AI install prompt
-└─ language/         language/*.json + index.json (Skyline-adapted packs, one file per language)
+├─ skyline/             DSH-installable plugin body (src, web, nexa, language, manifest, docs, RELEASE_NOTES.md)
+├─ PROMPT.md            AI install prompt (from docs/INSTALL_PROMPT.md)
+├─ RELEASE_NOTES.md     English release notes (from docs/RELEASE_NOTES.md)
+├─ language/            language/*.json + index.json (Skyline-adapted packs, one file per language)
+└─ Skyline-<ver>*.zip   generated publishable archives (git-ignored; built by npm run build:zips)
 ```
 
-The release plugin body excludes local-only `vendor/`, `models/`, `node_modules/`, `.dsh-home/` and dev-only folders (`release/`, `docs/`, `dev_log/`, `update_log/`, `scripts/`). It keeps `src/`, `web/`, `nexa/`, `language/`, `cordis.patch.yml`, `package.json`, `README.md`, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+The release plugin body excludes local-only `vendor/`, `models/`, `node_modules/`, `.dsh-home/` and dev-only folders (`release/`, `docs/`, `dev_log/`, `update_log/`, `scripts/`). It keeps `src/`, `web/`, `nexa/`, `language/`, `cordis.patch.yml`, `package.json`, `README.md`, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `RELEASE_NOTES.md`.
+
+`npm run build:zips` (or `npm run build:release` followed by `npm run build:zips`) runs `scripts/build-zips.ps1` and writes three publishable archives into `release/`:
+
+- `Skyline-<version>.zip` — complete package: `skyline/`, `language/`, `PROMPT.md`, `RELEASE_NOTES.md`.
+- `Skyline-<version>-plugin.zip` — DSH plugin body only (`skyline/`).
+- `Skyline-<version>-language.zip` — language packs only (`language/`).
+
+The `.zip` files are git-ignored (`release/*.zip`) and are meant to be attached to a GitHub Release instead of committed. Do not zip the `release/` directory itself, otherwise the archive contains a nested `release/` folder.
 
 Release checklist:
 
 1. Update `package.json` version (semver) and the displayed version/build date constants in `src/host.js` and `web/client.js`.
 2. Update `language/*.json` for any new strings and run `npm run build:locales`.
-3. Run `npm run check` and `npm run test:agents`.
-4. Write `update_log/<version>_<date>_<build>.md` and a `dev_log/` entry if needed.
-5. Run `npm run build:release`.
+3. Update `docs/RELEASE_NOTES.md` (English release notes), `docs/INSTALL_PROMPT.md`, `update_log/<version>_<date>_<build>.md` and a `dev_log/` entry if needed.
+4. Run `npm run check` and `npm run test:agents`.
+5. Run `npm run build:release`, then `npm run build:zips`.
 6. Scrub secrets and local paths, commit, tag if applicable, and push to `github.com/xiaobocm/skyline`.
+7. Create a GitHub Release for the version, paste `release/RELEASE_NOTES.md` as the description, and upload the three `release/Skyline-<version>*.zip` archives as assets.
 
 Version format shown in the UI is `1.0.0.0` (four parts); the npm/package version is `1.0.0`. The update-log naming convention is `1_0_0_0_1222_1` (version parts + date + build number).
 
