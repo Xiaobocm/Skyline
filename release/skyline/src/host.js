@@ -1757,13 +1757,17 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
       try {
         const index = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/index.json`, 8000);
         const rawPacks = Array.isArray(index?.packs) ? index.packs : [];
-        const packs = rawPacks.map((p) => ({
-          id: String(p?.id || ''),
-          label: String(p?.label || p?.nativeLabel || p?.id || ''),
-          nativeLabel: String(p?.nativeLabel || p?.label || p?.id || ''),
-          fallback: String(p?.fallback || 'en'),
-          installed: local.has(String(p?.id || '')),
-        })).filter((p) => LOCALE_ID_RE.test(p.id));
+        const packs = rawPacks.map((p) => {
+          const id = String(p?.id || '');
+          return {
+            id,
+            label: String(p?.label || p?.nativeLabel || p?.id || ''),
+            nativeLabel: String(p?.nativeLabel || p?.label || p?.id || ''),
+            fallback: String(p?.fallback || 'en'),
+            builtin: id === 'en' || id === 'zh',
+            installed: id === 'en' || id === 'zh' || local.has(id),
+          };
+        }).filter((p) => LOCALE_ID_RE.test(p.id));
         sendJson(res, 200, { ok: true, source: 'github', repo: SKYLINE_REPO_URL, packs });
       } catch (error) {
         sendJson(res, 200, {
@@ -1807,23 +1811,37 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
     try {
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
+      const isNewer = (latest) => {
+        const parts = (v) => String(v || '').split(/[^0-9]+/).filter(Boolean).slice(0, 4).map((n) => Number(n) || 0);
+        const a = parts(latest), b = parts(SKYLINE_VERSION);
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          const x = a[i] || 0, y = b[i] || 0;
+          if (x > y) return true;
+          if (x < y) return false;
+        }
+        return false;
+      };
+      // Primary source: latest GitHub Release. Fallback: package.json on the main branch
+      // (covers repositories with no published Release yet and GitHub API rate limits).
       try {
         const info = await fetchRemoteJson('https://api.github.com/repos/xiaobocm/skyline/releases/latest', 8000);
         const tag = String(info?.tag_name || info?.name || '').replace(/^v/i, '').trim();
         const latest = tag || SKYLINE_VERSION;
-        const parts = (v) => String(v || '').split(/[^0-9]+/).filter(Boolean).slice(0, 4).map((n) => Number(n) || 0);
-        const a = parts(latest), b = parts(SKYLINE_VERSION);
-        let hasUpdate = false;
-        for (let i = 0; i < Math.max(a.length, b.length); i++) {
-          const x = a[i] || 0, y = b[i] || 0;
-          if (x > y) { hasUpdate = true; break; }
-          if (x < y) break;
-        }
         sendJson(res, 200, {
-          ok: true, current: SKYLINE_VERSION, buildDate: SKYLINE_BUILD_DATE, latest, hasUpdate,
-          url: String(info?.html_url || `${SKYLINE_REPO_URL}/releases`), name: String(info?.name || tag || ''), publishedAt: String(info?.published_at || ''),
+          ok: true, current: SKYLINE_VERSION, buildDate: SKYLINE_BUILD_DATE, latest, hasUpdate: isNewer(latest),
+          url: String(info?.html_url || `${SKYLINE_REPO_URL}/releases`), name: String(info?.name || tag || ''), publishedAt: String(info?.published_at || ''), source: 'release',
         });
-      } catch (error) { sendJson(res, 502, { ok: false, error: String(error?.message || error), repo: SKYLINE_REPO_URL }); }
+      } catch (releaseError) {
+        try {
+          const pkg = await fetchRemoteJson('https://raw.githubusercontent.com/xiaobocm/skyline/main/package.json', 8000);
+          const latest = String(pkg?.version || '').trim();
+          if (!/^\d+(\.\d+){1,3}$/.test(latest)) throw releaseError;
+          sendJson(res, 200, {
+            ok: true, current: SKYLINE_VERSION, buildDate: SKYLINE_BUILD_DATE, latest, hasUpdate: isNewer(latest),
+            url: `${SKYLINE_REPO_URL}/releases`, name: '', publishedAt: '', source: 'main',
+          });
+        } catch (error) { sendJson(res, 502, { ok: false, error: String(releaseError?.message || releaseError || error?.message || error), repo: SKYLINE_REPO_URL }); }
+      }
     } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
   };
 
