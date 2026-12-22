@@ -1,0 +1,12 @@
+{
+  "name": "nexa",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-written external Nexa libraries (NexaLite / NexaMax) — modified computer use exposed as external-library tool groups with nexa_ prefixed tools.",
+  "exports": {
+    ".": "./nexa_core.js",
+    "./nexa_lite": "./nexa_lite.js",
+    "./nexa_max": "./nexa_max.js"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "default": "en",
+  "repo": "https://github.com/xiaobocm/skyline",
+  "packs": [
+    {
+      "id": "en",
+      "label": "English",
+      "fallback": null
+    },
+    {
+      "id": "zh",
+      "label": "简体中文",
+      "fallback": "en"
+    },
+    {
+      "id": "ja",
+      "label": "日本語",
+      "fallback": "en"
+    },
+    {
+      "id": "ko",
+      "label": "한국어",
+      "fallback": "en"
+    },
+    {
+      "id": "es",
+      "label": "Español",
+      "fallback": "en"
+    },
+    {
+      "id": "fr",
+      "label": "Français",
+      "fallback": "en"
+    },
+    {
+      "id": "de",
+      "label": "Deutsch",
+      "fallback": "en"
+    },
+    {
+      "id": "ru",
+      "label": "Русский",
+      "fallback": "en"
+    },
+    {
+      "id": "pt",
+      "label": "Português",
+      "fallback": "en"
+    },
+    {
+      "id": "ar",
+      "label": "العربية",
+      "fallback": "en"
+    }
+  ]
+}

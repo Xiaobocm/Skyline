@@ -1,0 +1,2411 @@
+/**
+ * dsh-skyline host half.
+ *
+ * - volatile Config for the overlay capsule / lane preferences
+ * - `skyline_computer` tool: full-desktop screenshot + mouse + keyboard (Windows)
+ * - `/skyline/api/state`: live activity snapshot for the floating capsule
+ * - `/skyline/api/lanes/activate`: applies a lane selection as the default model
+ * - activity projection built from Harness session/agent events
+ */
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Computer, delay } from './computer.js';
+import { WakeService } from './wake.js';
+import { IslandService } from './island.js';
+import { LocalRecognizer, listMicDevices } from './recognizer.js';
+import { nexa_createComputerUse } from '../nexa/nexa_core.js';
+import { nexa_buildLiteTools } from '../nexa/nexa_lite.js';
+import { nexa_buildMaxTools } from '../nexa/nexa_max.js';
+
+export const name = 'dsh-skyline';
+
+// ---------------------------------------------------------------------------
+// Config (volatile fields so edits from the settings page apply without restart)
+// ---------------------------------------------------------------------------
+
+const POSITIONS = ['top-center', 'top-left', 'top-right', 'bottom-center'];
+const LANES = ['fast', 'deep'];
+export const DEFAULT_PREFS = Object.freeze({
+  enabled: true,
+  reduceMotion: false,
+  compactIdle: true,
+  position: 'top-center',
+  activeLane: 'fast',
+  fastProvider: '',
+  fastModel: '',
+  fastEffort: '',
+  deepProvider: '',
+  deepModel: '',
+  deepEffort: '',
+  computerSessionId: '',
+  captureMode: 'screenshot',
+  memoryEnabled: true,
+  liquidGlass: true,
+  glassTransparency: 60,
+  islandSound: true,
+  thinkingLevel: 'short',
+  reasoningMode: 'single',
+  maxAgents: 8,
+  appMode: 'nexalite',
+  wakeEnabled: true,
+  voiceWake: true,
+  hotkey: 'Ctrl+Alt+Space',
+  watchSeconds: 5,
+  watchIntervalMs: 300,
+  islandDurationMs: 5600,
+  capsuleShowElapsed: true,
+  capsuleShowSessions: true,
+  autoPinComputerSessions: true,
+  sttEnabled: true,
+  sttBaseURL: 'https://api.deepseek.com/v1',
+  sttModel: '',
+  sttApiKey: '',
+  sttLanguage: 'zh',
+  wakeEngine: 'auto',
+  micDevice: '',
+});
+
+async function loadSchemastery() {
+  try {
+    const m = await import('@deepseek-ai/schemastery');
+    return m.default ?? m;
+  } catch {}
+  // Running inside the Harness host: borrow the copy installed beside the CLI.
+  const roots = [
+    process.env.DSH_HOST_PACKAGE,
+    process.argv[1],
+    join(dirname(process.execPath), 'resources/app.asar/dsh/package.json'),
+    'D:/deepseek harness/resources/app.asar/dsh/package.json',
+  ];
+  for (const root of roots) {
+    if (!root) continue;
+    try {
+      const m = createRequire(root)('@deepseek-ai/schemastery');
+      return m.default ?? m;
+    } catch {}
+  }
+  return null;
+}
+
+const z = await loadSchemastery();
+const choice = (values, fallback) => z.union(values.map(value => z.const(value))).default(fallback);
+
+export const Config = z ? z.object({
+  enabled: z.boolean().default(true).description('显示 Skyline 悬浮胶囊').volatile(),
+  reduceMotion: z.boolean().default(false).description('减少动效').volatile(),
+  compactIdle: z.boolean().default(true).description('空闲时收起为小胶囊').volatile(),
+  position: choice(POSITIONS, 'top-center').description('胶囊停靠位置').volatile(),
+  activeLane: choice(LANES, 'fast').description('当前思考通道').volatile(),
+  fastProvider: z.string().default('').description('快答通道：提供方路由').volatile(),
+  fastModel: z.string().default('').description('快答通道：模型').volatile(),
+  fastEffort: z.string().default('').description('快答通道：思考强度').volatile(),
+  deepProvider: z.string().default('').description('深思通道：提供方路由').volatile(),
+  deepModel: z.string().default('').description('深思通道：模型').volatile(),
+  deepEffort: z.string().default('').description('深思通道：思考强度').volatile(),
+  computerSessionId: z.string().default('').description('专属电脑操控会话 id').volatile(),
+  captureMode: choice(['screenshot', 'watch'], 'screenshot').description('桌面观测模式：screenshot 按需截图 / watch 持续盯屏').volatile(),
+  memoryEnabled: z.boolean().default(true).description('Memory 记忆：按显示器记录常用操作与坐标套路以加速').volatile(),
+  liquidGlass: z.boolean().default(true).description('灵动岛液态玻璃外观').volatile(),
+  glassTransparency: z.number().min(0).max(100).default(60).description('灵动岛玻璃透明度（0 不透明磨砂 / 100 完全透明）').volatile(),
+  islandSound: z.boolean().default(true).description('灵动岛唤醒音效').volatile(),
+  thinkingLevel: choice(['short', 'long', 'max'], 'short').description('思考逻辑：短思考链（默认，最快）/ 长思考 / 超长思考').volatile(),
+  reasoningMode: choice(['single', 'multi', 'super'], 'single').description('多线程推理逻辑：单线程 / 多线程 / Super（主智能体拆分任务并指导多个子智能体，最后汇总）').volatile(),
+  maxAgents: z.number().min(1).max(128).step(1).default(8).description('多线程 / Super 最大线程数（并行子智能体上限，默认 8，最高 128）').volatile(),
+  appMode: choice(['normal', 'nexalite', 'nexamax'], 'nexalite').description('应用层：普通（skyline_computer）/ NexaLite（nexa_lite 外部库工具组）/ NexaMax（nexa_max 外部库工具组）').volatile(),
+  wakeEnabled: z.boolean().default(true).description('启用 Skyline 唤醒（全局快捷键与本地语音）').volatile(),
+  voiceWake: z.boolean().default(true).description('本地语音唤醒（Hey Skyline / 你好 Skyline，不联网）').volatile(),
+  hotkey: z.string().default('Ctrl+Alt+Space').description('唤醒 Skyline 的全局快捷键').volatile(),
+  watchSeconds: z.number().min(1).max(30).default(5).description('盯屏默认观察时长（秒）').volatile(),
+  watchIntervalMs: z.number().min(150).max(2000).default(300).description('盯屏采样间隔（毫秒）').volatile(),
+  islandDurationMs: z.number().min(1500).max(20000).default(5600).description('唤醒后灵动岛停留时长（毫秒）').volatile(),
+  capsuleShowElapsed: z.boolean().default(true).description('胶囊显示任务用时').volatile(),
+  capsuleShowSessions: z.boolean().default(true).description('胶囊面板显示最近会话').volatile(),
+  autoPinComputerSessions: z.boolean().default(true).description('自动置顶使用过 skyline_computer 的会话').volatile(),
+  sttEnabled: z.boolean().default(true).description('听写使用 DeepSeek 官方语音转写接口（唤醒仍为本地免费识别）').volatile(),
+  sttBaseURL: z.string().default('https://api.deepseek.com/v1').description('语音转写接口 Base URL').volatile(),
+  sttModel: z.string().default('').description('语音转写模型名（留空则不发送 model 字段）').volatile(),
+  sttApiKey: z.string().default('').description('语音转写专用 API Key（留空则复用 DSH 的 DEEPSEEK_API_KEY）').volatile(),
+  sttLanguage: z.string().default('zh').description('听写语言代码，如 zh / en').volatile(),
+  wakeEngine: choice(['auto', 'vosk', 'system'], 'auto').description('离线唤醒引擎：auto 优先本地 Vosk 模型 / vosk 仅 Vosk / system 仅系统识别').volatile(),
+  micDevice: z.string().default('').description('麦克风设备索引（空字符串表示系统默认设备）').volatile(),
+}) : undefined;
+
+const readValue = value => typeof value?.get === 'function' ? value.get() : value;
+const bool = value => value === true || value === 'true';
+
+/** Resolve the current preferences from volatile config refs (or a plain object). */
+export function readPrefs(config = {}) {
+  const prefs = {};
+  for (const key of Object.keys(DEFAULT_PREFS)) {
+    const value = readValue(config[key]);
+    prefs[key] = value === undefined || value === null ? DEFAULT_PREFS[key] : value;
+  }
+  for (const key of ['enabled', 'reduceMotion', 'compactIdle', 'memoryEnabled', 'liquidGlass', 'islandSound', 'wakeEnabled', 'voiceWake', 'capsuleShowElapsed', 'capsuleShowSessions', 'autoPinComputerSessions', 'sttEnabled']) prefs[key] = bool(prefs[key]);
+  const num = (value, min, max, fallback) => { const n = Number(value); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback; };
+  prefs.glassTransparency = num(prefs.glassTransparency, 0, 100, DEFAULT_PREFS.glassTransparency);
+  prefs.watchSeconds = num(prefs.watchSeconds, 1, 30, DEFAULT_PREFS.watchSeconds);
+  prefs.watchIntervalMs = num(prefs.watchIntervalMs, 150, 2000, DEFAULT_PREFS.watchIntervalMs);
+  prefs.islandDurationMs = num(prefs.islandDurationMs, 1500, 20000, DEFAULT_PREFS.islandDurationMs);
+  if (!POSITIONS.includes(prefs.position)) prefs.position = DEFAULT_PREFS.position;
+  if (!LANES.includes(prefs.activeLane)) prefs.activeLane = DEFAULT_PREFS.activeLane;
+  if (prefs.captureMode !== 'watch') prefs.captureMode = 'screenshot';
+  if (!['short', 'long', 'max'].includes(prefs.thinkingLevel)) prefs.thinkingLevel = DEFAULT_PREFS.thinkingLevel;
+  if (!['single', 'multi', 'super'].includes(prefs.reasoningMode)) prefs.reasoningMode = DEFAULT_PREFS.reasoningMode;
+  prefs.maxAgents = num(prefs.maxAgents, 1, 128, DEFAULT_PREFS.maxAgents);
+  if (!['normal', 'nexalite', 'nexamax'].includes(prefs.appMode)) prefs.appMode = DEFAULT_PREFS.appMode;
+  if (!['auto', 'vosk', 'system'].includes(prefs.wakeEngine)) prefs.wakeEngine = 'auto';
+  for (const key of ['fastProvider', 'fastModel', 'fastEffort', 'deepProvider', 'deepModel', 'deepEffort', 'computerSessionId', 'hotkey', 'sttModel', 'sttLanguage', 'sttApiKey', 'micDevice']) {
+    prefs[key] = typeof prefs[key] === 'string' ? prefs[key] : '';
+  }
+  prefs.micDevice = /^\d{1,2}$/.test(prefs.micDevice.trim()) ? prefs.micDevice.trim() : '';
+  prefs.sttModel = prefs.sttModel.trim().slice(0, 120);
+  prefs.sttLanguage = (prefs.sttLanguage.trim() || DEFAULT_PREFS.sttLanguage).slice(0, 16);
+  prefs.sttBaseURL = typeof prefs.sttBaseURL === 'string' && /^https?:\/\/\S+$/i.test(prefs.sttBaseURL.trim()) ? prefs.sttBaseURL.trim().replace(/\/+$/, '') : DEFAULT_PREFS.sttBaseURL;
+  prefs.hotkey = prefs.hotkey.trim();
+  if (!/^[A-Za-z0-9+\-\[\]\\;',.\/`=]{1,40}$/.test(prefs.hotkey) || !/[A-Za-z0-9]$/.test(prefs.hotkey)) prefs.hotkey = DEFAULT_PREFS.hotkey;
+  return prefs;
+}
+
+// ---------------------------------------------------------------------------
+// Memory (Beta): usage habits -> memory.md + memory.json
+// ---------------------------------------------------------------------------
+
+const REGION_COLS = ['左', '', '右'];
+const REGION_ROWS = ['上', '', '下'];
+
+/** Map a normalized point (0..1) to one of nine screen regions. */
+function regionName(nx, ny) {
+  const col = nx < 0.34 ? 0 : nx > 0.66 ? 2 : 1;
+  const row = ny < 0.34 ? 0 : ny > 0.66 ? 2 : 1;
+  const label = (REGION_ROWS[row] + REGION_COLS[col]);
+  return (label || '中部') + '区域';
+}
+
+/** Skyline Memory v3: per-monitor profiles + one JSON/Markdown file per application. */
+const APP_FILE_SAFE = (value) => {
+  const raw = String(value || '').trim();
+  if (!raw) return 'desktop';
+  let s = raw.toLowerCase().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, '-').replace(/^\.+|\.+$/g, '');
+  if (s.length > 32) s = s.slice(0, 32);
+  return s || 'desktop';
+};
+
+export class SkylineMemory {
+  constructor(dir) {
+    this.dir = dir;
+    this.indexPath = join(dir, 'memory.json');
+    this.mdPath = join(dir, 'memory.md');
+    this.index = this.emptyIndex();
+    this.currentDisplay = null;
+    this.activeRoutine = { key: '', steps: [], lastAt: 0 };
+    this.appData = new Map();
+    this.dirtyApps = new Set();
+    this.deletedApps = new Set();
+    this.timer = null;
+    try {
+      const raw = JSON.parse(readFileSync(this.indexPath, 'utf8'));
+      this.load(raw);
+    } catch {}
+  }
+  emptyIndex() { return { version: 3, activeProfileId: '', updatedAt: 0, profiles: {} }; }
+  emptyApp(slug, label) {
+    return {
+      app: slug, label: label || slug || 'desktop', updatedAt: 0,
+      actions: {}, time: {}, regions: {}, coords: {}, routines: {}, notes: [], lastScale: 0, shots: 0,
+    };
+  }
+  profile() {
+    const id = this.index.activeProfileId;
+    return id && this.index.profiles[id] ? this.index.profiles[id] : null;
+  }
+  appsDir(profileId) {
+    const id = profileId || this.index.activeProfileId || '_';
+    return join(this.dir, 'apps', id);
+  }
+  appJsonPath(profileId, slug) { return join(this.appsDir(profileId), slug + '.json'); }
+  appMdPath(profileId, slug) { return join(this.appsDir(profileId), slug + '.md'); }
+  profileIdForKey(key) {
+    let h = 5381;
+    for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
+    return 'disp-' + h.toString(36);
+  }
+  load(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    if (raw.version === 3 && raw.profiles && typeof raw.profiles === 'object') {
+      this.index = { version: 3, activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : '', updatedAt: Number(raw.updatedAt) || 0, profiles: {} };
+      for (const [id, p] of Object.entries(raw.profiles)) {
+        if (!p || typeof p !== 'object') continue;
+        this.index.profiles[id] = { id, name: p.name || '默认记忆', display: p.display || null, updatedAt: Number(p.updatedAt) || 0 };
+      }
+      this.loadAppsForProfile();
+      return;
+    }
+    // Migrate v1/v2 single-file memory (or v1 flat object) into profile metadata + per-app files.
+    const migrated = new Map();
+    if (raw.version === 2 && raw.profiles && typeof raw.profiles === 'object') {
+      this.index = { version: 3, activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : '', updatedAt: Number(raw.updatedAt) || 0, profiles: {} };
+      for (const [id, p] of Object.entries(raw.profiles)) {
+        if (!p || typeof p !== 'object') continue;
+        this.index.profiles[id] = { id, name: p.name || '默认记忆', display: p.display || null, updatedAt: Number(p.updatedAt) || 0 };
+        const app = this.emptyApp('legacy', '历史记忆');
+        Object.assign(app, {
+          updatedAt: Number(p.updatedAt) || 0,
+          actions: { ...(p.actions || {}) }, time: { ...(p.time || {}) }, regions: { ...(p.regions || {}) },
+          coords: { ...(p.coords || {}) }, routines: { ...(p.routines || {}) },
+          notes: Array.isArray(p.notes) ? p.notes.slice(-12) : [], lastScale: p.lastScale || 0, shots: p.shots || 0,
+        });
+        migrated.set(id, app);
+      }
+    } else {
+      const legacy = this.emptyApp('legacy', '历史记忆');
+      Object.assign(legacy, {
+        updatedAt: Number(raw.updatedAt) || 0,
+        actions: { ...(raw.actions || {}) }, time: { ...(raw.time || {}) }, regions: { ...(raw.regions || {}) },
+        notes: Array.isArray(raw.notes) ? raw.notes.slice(-12) : [], lastScale: raw.lastScale || 0, shots: raw.shots || 0,
+      });
+      this.index = { version: 3, activeProfileId: 'legacy', updatedAt: Number(raw.updatedAt) || 0, profiles: { legacy: { id: 'legacy', name: '默认记忆', display: null, updatedAt: Number(raw.updatedAt) || 0 } } };
+      migrated.set('legacy', legacy);
+    }
+    this.appData = new Map();
+    const activeId = this.index.activeProfileId;
+    if (activeId && migrated.has(activeId)) this.appData.set('legacy', migrated.get(activeId));
+    try {
+      if (activeId) {
+        const dir = this.appsDir(activeId);
+        mkdirSync(dir, { recursive: true });
+        for (const [id, app] of migrated) {
+          if (id !== activeId) {
+            const d2 = this.appsDir(id); mkdirSync(d2, { recursive: true });
+            writeFileSync(this.appJsonPath(id, 'legacy'), JSON.stringify(app, null, 2), 'utf8');
+            writeFileSync(this.appMdPath(id, 'legacy'), this.appMarkdown(app), 'utf8');
+          } else {
+            writeFileSync(this.appJsonPath(activeId, 'legacy'), JSON.stringify(app, null, 2), 'utf8');
+            writeFileSync(this.appMdPath(activeId, 'legacy'), this.appMarkdown(app), 'utf8');
+          }
+        }
+      }
+      this.flush();
+    } catch {}
+  }
+  loadAppsForProfile() {
+    this.appData = new Map(); this.dirtyApps.clear(); this.deletedApps.clear(); this.activeRoutine = { key: '', steps: [], lastAt: 0 };
+    const p = this.profile();
+    if (!p) return;
+    try {
+      const dir = this.appsDir(p.id);
+      for (const name of readdirSync(dir)) {
+        if (!name.endsWith('.json')) continue;
+        try {
+          const raw = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+          if (!raw || typeof raw !== 'object') continue;
+          const slug = name.slice(0, -5);
+          if (raw.slug === 'legacy' || raw.app === 'legacy') {
+            // Keep legacy single-bucket migration but expose it as "历史记忆".
+          }
+          const app = this.emptyApp(slug, raw.label || raw.app || slug);
+          Object.assign(app, {
+            updatedAt: Number(raw.updatedAt) || 0, actions: { ...(raw.actions || {}) }, time: { ...(raw.time || {}) },
+            regions: { ...(raw.regions || {}) }, coords: { ...(raw.coords || {}) }, routines: { ...(raw.routines || {}) },
+            notes: Array.isArray(raw.notes) ? raw.notes.slice(-12) : [], lastScale: raw.lastScale || 0, shots: raw.shots || 0,
+          });
+          this.appData.set(slug, app);
+        } catch {}
+      }
+    } catch {}
+  }
+  saveProfileIndex() {
+    try {
+      mkdirSync(this.dir, { recursive: true });
+      const json = JSON.stringify(this.index, null, 2);
+      const tmp = this.indexPath + '.tmp';
+      try { writeFileSync(tmp, json, 'utf8'); renameSync(tmp, this.indexPath); } catch { try { writeFileSync(this.indexPath, json, 'utf8'); } catch {} }
+    } catch {}
+  }
+  /** Tell memory which display set is currently attached; auto-bind or auto-select matching monitor profiles. */
+  setDisplay(display) {
+    if (!display || typeof display !== 'object' || !display.key) return;
+    const next = { key: String(display.key), label: String(display.label || '当前显示器'), width: Number(display.width) || 0, height: Number(display.height) || 0, count: Number(display.count) || 1 };
+    const prevKey = this.currentDisplay && this.currentDisplay.key;
+    this.currentDisplay = next;
+    if (prevKey === next.key) return;
+    const match = Object.values(this.index.profiles).find((p) => p && p.display && p.display.key === next.key);
+    const active = this.profile();
+    if (match) {
+      if (this.index.activeProfileId !== match.id) {
+        this.index.activeProfileId = match.id; this.index.updatedAt = Date.now();
+        this.loadAppsForProfile(); this.saveProfileIndex();
+      }
+      return;
+    }
+    if (active && (!active.display || !active.display.key)) {
+      active.display = next; active.updatedAt = Date.now(); this.index.updatedAt = Date.now();
+      this.saveProfileIndex(); this.schedule();
+      return;
+    }
+    if (!active) {
+      const id = this.profileIdForKey(next.key);
+      if (!this.index.profiles[id]) {
+        this.index.profiles[id] = { id, name: '显示器 ' + next.label, display: next, updatedAt: Date.now() };
+        this.index.activeProfileId = id; this.index.updatedAt = Date.now();
+        this.loadAppsForProfile(); this.saveProfileIndex();
+      }
+    }
+  }
+  createProfileForDisplay(name) {
+    const display = this.currentDisplay || null;
+    const label = name && String(name).trim() ? String(name).trim().slice(0, 40) : (display ? '显示器 ' + display.label : '新显示器记忆');
+    if (display && display.key) {
+      const existing = Object.values(this.index.profiles).find((p) => p && p.display && p.display.key === display.key);
+      if (existing) {
+        if (name && String(name).trim()) existing.name = label;
+        existing.updatedAt = Date.now();
+        this.index.activeProfileId = existing.id; this.index.updatedAt = Date.now();
+        this.loadAppsForProfile(); this.flush();
+        return existing;
+      }
+      let id = this.profileIdForKey(display.key);
+      if (this.index.profiles[id]) id += '-' + Date.now().toString(36);
+      this.index.profiles[id] = { id, name: label, display, updatedAt: Date.now() };
+      this.index.activeProfileId = id;
+    } else {
+      const id = 'profile-' + Date.now().toString(36);
+      this.index.profiles[id] = { id, name: label, display: null, updatedAt: Date.now() };
+      this.index.activeProfileId = id;
+    }
+    this.index.updatedAt = Date.now();
+    this.loadAppsForProfile(); this.flush();
+    return this.profile();
+  }
+  switchProfile(id) {
+    if (typeof id !== 'string' || !this.index.profiles[id]) return false;
+    this.index.activeProfileId = id; this.index.updatedAt = Date.now();
+    this.loadAppsForProfile(); this.flush();
+    return true;
+  }
+  deleteProfile(id) {
+    if (typeof id !== 'string' || !this.index.profiles[id]) return false;
+    delete this.index.profiles[id];
+    try { rmSync(this.appsDir(id), { recursive: true, force: true }); } catch {}
+    if (this.index.activeProfileId === id) {
+      this.index.activeProfileId = '';
+      const display = this.currentDisplay;
+      const match = display && Object.values(this.index.profiles).find((p) => p.display && p.display.key === display.key);
+      if (match) this.index.activeProfileId = match.id;
+      this.loadAppsForProfile();
+    }
+    this.index.updatedAt = Date.now();
+    this.flush();
+    return true;
+  }
+  availability() {
+    const active = this.profile();
+    const display = this.currentDisplay;
+    if (!active) return { available: false, code: 'none', message: display ? '当前显示器还没有记忆，是否为它新建一份？' : '尚未检测到显示器，记忆暂不可用', currentLabel: display ? display.label : '', activeName: '' };
+    if (!display) return { available: true, code: 'unknown-display', message: '', currentLabel: '', activeName: active.name };
+    if (!active.display || !active.display.key) return { available: true, code: 'unbound', message: '', currentLabel: display.label, activeName: active.name };
+    if (active.display.key === display.key) return { available: true, code: 'ok', message: '', currentLabel: display.label, activeName: active.name };
+    return { available: false, code: 'mismatch', message: `当前记忆「${active.name}」属于 ${active.display.label || '另一台显示器'}；当前显示器 ${display.label} 的记忆不可用，是否另建一个？`, currentLabel: display.label, activeName: active.name };
+  }
+  _bump(map, key, by = 1) { if (key) map[key] = (map[key] || 0) + by; }
+  resetRoutine() { this.activeRoutine = { key: '', steps: [], lastAt: 0 }; }
+  record(action, ms, extra = {}) {
+    try {
+      if (!this.profile()) {
+        if (!this.currentDisplay) return;
+        this.createProfileForDisplay();
+      }
+      if (!this.availability().available) return;
+      const now = Date.now();
+      const appRaw = extra.app ? String(extra.app).trim() : '';
+      const slug = APP_FILE_SAFE(appRaw || 'desktop');
+      const label = clip(appRaw || '桌面', 36);
+      let app = this.appData.get(slug);
+      if (!app) { app = this.emptyApp(slug, label); this.appData.set(slug, app); }
+      if (appRaw) app.label = clip(appRaw, 36);
+      app.actions[action] = (app.actions[action] || 0) + 1;
+      if (Number.isFinite(ms) && ms >= 0 && ms < 600000) {
+        const t = app.time[action] || { n: 0, ms: 0 };
+        t.n += 1; t.ms += ms; app.time[action] = t;
+      }
+      if (extra.region) this._bump(app.regions, String(extra.region).slice(0, 16));
+      if (extra.shot) { app.shots = (app.shots || 0) + 1; if (Number.isFinite(extra.scale) && extra.scale > 0) app.lastScale = Math.round(extra.scale * 1000) / 1000; }
+      const args = extra.args && typeof extra.args === 'object' ? extra.args : null;
+      const appLabel = label.slice(0, 36);
+      if (args && ['click', 'double_click', 'right_click', 'move'].includes(action)) {
+        const x = Number(args.x), y = Number(args.y);
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          const key = appLabel + '|' + action;
+          const list = Array.isArray(app.coords[key]) ? app.coords[key] : [];
+          const hit = list.find((c) => c && Math.abs(c.x - x) <= 4 && Math.abs(c.y - y) <= 4);
+          if (hit) { hit.n = (hit.n || 1) + 1; hit.at = now; }
+          else list.push({ x: Math.round(x), y: Math.round(y), n: 1, at: now });
+          list.sort((a, b) => (b.n - a.n) || (b.at - a.at));
+          app.coords[key] = list.slice(0, 8);
+        }
+      }
+      app.updatedAt = now;
+      this.dirtyApps.add(slug);
+      const task = typeof extra.task === 'string' ? extra.task.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
+      if (task && action !== 'wait') {
+        const norm = task.toLowerCase().replace(/[，。！？、,.!?:;；\s]+/g, '');
+        if (norm.length >= 2) {
+          if (this.activeRoutine.key !== norm || now - this.activeRoutine.lastAt > 180000 || !this.appData.has(this.activeRoutine.appSlug || '')) {
+            const old = this.findRoutine(norm, slug);
+            const ownerSlug = old && old.appSlug ? old.appSlug : slug;
+            this.activeRoutine = { key: norm, appSlug: ownerSlug, steps: [], lastAt: now, count: old && old.r ? (old.r.count || 0) + 1 : 1, hadOld: !!(old && old.r && Array.isArray(old.r.steps) && old.r.steps.length), oldLen: old && old.r && Array.isArray(old.r.steps) ? old.r.steps.length : 0 };
+          }
+          this.activeRoutine.lastAt = now;
+          const step = { a: action };
+          if (args) {
+            for (const k of ['x', 'y', 'x2', 'y2', 'dx', 'dy', 'ms', 'seconds']) { const v = Number(args[k]); if (Number.isFinite(v)) step[k] = Math.round(v); }
+            if (typeof args.text === 'string' && args.text.trim()) step.text = clip(args.text, 40);
+            if (typeof args.key === 'string' && args.key.trim()) step.key = clip(args.key, 24);
+          }
+          const owner = this.appData.get(this.activeRoutine.appSlug) || app;
+          if (appLabel) step.app = appLabel.slice(0, 28);
+          if (action !== 'screenshot' && action !== 'watch' || this.activeRoutine.steps.length === 0) this.activeRoutine.steps.push(step);
+          this.activeRoutine.steps = this.activeRoutine.steps.slice(-24);
+          const ownerSlug = this.activeRoutine.appSlug;
+          if (!this.activeRoutine.hadOld || this.activeRoutine.steps.length >= this.activeRoutine.oldLen) {
+            owner.routines[norm] = { task, steps: this.activeRoutine.steps.slice(), count: this.activeRoutine.count || 1, updatedAt: now };
+          } else if (owner.routines[norm]) {
+            owner.routines[norm].count = Math.max(owner.routines[norm].count || 1, this.activeRoutine.count || 1);
+            owner.routines[norm].updatedAt = now;
+          }
+          owner.updatedAt = now;
+          this.dirtyApps.add(ownerSlug);
+        }
+      }
+      this.index.updatedAt = now;
+      if (app) app.updatedAt = now;
+      this.schedule();
+    } catch {}
+  }
+  findRoutine(norm, preferredSlug) {
+    const order = [];
+    if (preferredSlug && this.appData.has(preferredSlug)) order.push(preferredSlug);
+    for (const s of this.appData.keys()) if (s !== preferredSlug) order.push(s);
+    for (const s of order) {
+      const app = this.appData.get(s);
+      if (app && app.routines && app.routines[norm]) return { r: app.routines[norm], appSlug: s };
+    }
+    return null;
+  }
+  schedule() {
+    if (this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 700);
+    this.timer.unref?.();
+  }
+  appMarkdown(app) {
+    const actions = app.actions || {};
+    const total = Object.values(actions).reduce((a, b) => a + b, 0);
+    const avg = (ac) => { const t = app.time && app.time[ac]; return t && t.n > 0 ? Math.round(t.ms / t.n) : 0; };
+    const lines = [];
+    lines.push(`# Skyline Memory · ${app.label || app.app}`);
+    lines.push('');
+    lines.push('- 应用：' + (app.label || app.app));
+    lines.push('- 更新时间：' + (app.updatedAt ? new Date(app.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '尚无记录'));
+    lines.push('- 操作总数：' + total);
+    if (total > 0) {
+      lines.push('- 操作统计：' + Object.entries(actions).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ' ×' + n).join('、'));
+      const regions = Object.entries(app.regions || {}).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      if (regions.length) lines.push('- 常用点击区域：' + regions.map(([k, n]) => k + ' ×' + n).join('、'));
+      const coords = [];
+      for (const [key, list] of Object.entries(app.coords || {})) {
+        if (!Array.isArray(list) || !list.length) continue;
+        const [label, action] = key.split('|');
+        const c = list[0];
+        if (c && c.n >= 2) coords.push({ label, action, ...c });
+      }
+      coords.sort((a, b) => b.n - a.n);
+      if (coords.length) lines.push('- 常用坐标：' + coords.slice(0, 6).map((c) => `${c.label || app.label} ${c.action}(${c.x},${c.y}) ×${c.n}`).join('、'));
+      const sh = avg('screenshot') || avg('watch');
+      if (sh) lines.push('- 平均截图耗时：' + sh + ' ms');
+      if (app.notes && app.notes.length) lines.push('- 备注：' + app.notes.join('；'));
+    } else {
+      lines.push('- 还没有记录。执行桌面操作后会自动记录到此应用的文件。');
+    }
+    lines.push('');
+    lines.push('## 任务套路');
+    const routines = Object.values(app.routines || {}).filter((r) => r && Array.isArray(r.steps) && r.steps.length);
+    if (!routines.length) lines.push('- 暂无');
+    else for (const r of routines.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 12)) lines.push(`- 「${r.task}」×${r.count || 1}：${this.routineText(r)}`);
+    lines.push('');
+    return lines.join('\n');
+  }
+  flush() {
+    try {
+      mkdirSync(this.dir, { recursive: true });
+      this.saveProfileIndex();
+      const p = this.profile();
+      if (!p) return;
+      const dir = this.appsDir(p.id);
+      mkdirSync(dir, { recursive: true });
+      for (const slug of this.deletedApps) {
+        try { unlinkSync(this.appJsonPath(p.id, slug)); } catch {}
+        try { unlinkSync(this.appMdPath(p.id, slug)); } catch {}
+      }
+      this.deletedApps.clear();
+      for (const slug of [...this.dirtyApps]) {
+        const app = this.appData.get(slug);
+        if (!app) continue;
+        const json = JSON.stringify(app, null, 2);
+        const tmp = this.appJsonPath(p.id, slug) + '.tmp';
+        try { writeFileSync(tmp, json, 'utf8'); renameSync(tmp, this.appJsonPath(p.id, slug)); } catch { try { writeFileSync(this.appJsonPath(p.id, slug), json, 'utf8'); } catch {} }
+        try { writeFileSync(this.appMdPath(p.id, slug), this.appMarkdown(app), 'utf8'); } catch {}
+      }
+      this.dirtyApps.clear();
+      try { writeFileSync(this.mdPath, this.markdown(), 'utf8'); } catch {}
+    } catch {}
+  }
+  clear() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    let p = this.profile();
+    if (!p) p = this.createProfileForDisplay();
+    if (!p) return;
+    for (const slug of this.appData.keys()) this.deletedApps.add(slug);
+    this.appData.clear(); this.dirtyApps.clear();
+    this.activeRoutine = { key: '', steps: [], lastAt: 0 };
+    try { rmSync(this.appsDir(p.id), { recursive: true, force: true }); } catch {}
+    this.deletedApps.clear();
+    p.updatedAt = Date.now(); this.index.updatedAt = Date.now();
+    this.flush();
+  }
+  clearApp(slug) {
+    const key = APP_FILE_SAFE(slug);
+    if (!this.appData.has(key)) return false;
+    this.appData.delete(key); this.dirtyApps.delete(key); this.deletedApps.add(key);
+    const p = this.profile();
+    if (p) {
+      try { unlinkSync(this.appJsonPath(p.id, key)); } catch {}
+      try { unlinkSync(this.appMdPath(p.id, key)); } catch {}
+    }
+    this.deletedApps.delete(key);
+    this.index.updatedAt = Date.now();
+    this.flush();
+    return true;
+  }
+  addNote(text) {
+    const t = clip(String(text ?? ''), 200);
+    if (!t) return false;
+    let p = this.profile();
+    if (!p) p = this.createProfileForDisplay();
+    if (!p) return false;
+    const slug = 'desktop';
+    let app = this.appData.get(slug);
+    if (!app) { app = this.emptyApp(slug, '桌面'); this.appData.set(slug, app); }
+    app.notes = [...(app.notes || []).filter((x) => x !== t), t].slice(-12);
+    app.updatedAt = Date.now(); this.dirtyApps.add(slug);
+    p.updatedAt = Date.now(); this.index.updatedAt = Date.now();
+    this.flush();
+    return true;
+  }
+  top(map, n = 4) { return Object.entries(map || {}).sort((a, b) => b[1] - a[1]).slice(0, n); }
+  avgMs(action) { let n = 0, ms = 0; for (const app of this.appData.values()) { const t = app.time && app.time[action]; if (t && t.n > 0) { n += t.n; ms += t.ms; } } return n > 0 ? Math.round(ms / n) : 0; }
+  topCoords(n = 3) {
+    const out = [];
+    for (const app of this.appData.values()) {
+      for (const [key, list] of Object.entries(app.coords || {})) {
+        if (!Array.isArray(list) || !list.length) continue;
+        const [label, action] = key.split('|');
+        for (const c of list.slice(0, 1)) if (c && c.n >= 2) out.push({ app: label || app.label, action, x: c.x, y: c.y, n: c.n });
+      }
+    }
+    out.sort((a, b) => b.n - a.n);
+    return out.slice(0, n);
+  }
+  routineList() {
+    const out = [];
+    for (const app of this.appData.values()) {
+      for (const r of Object.values(app.routines || {})) {
+        if (r && Array.isArray(r.steps) && r.steps.length) out.push({ ...r, app: app.label || app.app, appSlug: app.app });
+      }
+    }
+    return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+  matchRoutine(task, preferredSlug) {
+    if (!task) return null;
+    const raw = String(task).trim().toLowerCase();
+    const norm = raw.replace(/[，。！？、,.!?:;；\s]+/g, '');
+    if (norm.length < 2) return null;
+    if (this.activeRoutine && this.activeRoutine.key === norm && this.activeRoutine.hadOld === false) return null;
+    const direct = this.findRoutine(norm, preferredSlug);
+    if (direct) return direct.r;
+    let best = null, bestScore = 0;
+    const grams = (s) => { const set = new Set(); const clean = s.replace(/[，。！？、,.!?:;；\s]+/g, ''); for (let i = 0; i + 1 < clean.length; i++) set.add(clean.slice(i, i + 2)); return set; };
+    const a = grams(raw);
+    for (const r of this.routineList()) {
+      const b = grams(String(r.task || '').toLowerCase());
+      let score = 0;
+      for (const g of a) if (b.has(g)) score++;
+      if (score > bestScore) { bestScore = score; best = r; }
+    }
+    return bestScore >= Math.max(2, Math.ceil(a.size * 0.35)) ? best : null;
+  }
+  routineText(r) {
+    if (!r || !Array.isArray(r.steps)) return '';
+    const parts = [];
+    for (const s of r.steps.slice(0, 8)) {
+      if (!s || !s.a) continue;
+      const coord = Number.isFinite(s.x) && Number.isFinite(s.y) ? `(${s.x},${s.y})` : '';
+      if (s.a === 'type') parts.push(`type("${clip(s.text || '', 18)}")`);
+      else if (s.a === 'key') parts.push(`key(${s.key || ''})`);
+      else if (s.a === 'click' || s.a === 'double_click' || s.a === 'right_click') parts.push(`${s.a}${coord}`);
+      else if (s.a === 'move' || s.a === 'scroll') parts.push(s.a + coord);
+      else if (s.a === 'drag') parts.push(`drag(${s.x || 0},${s.y || 0}→${s.x2 || 0},${s.y2 || 0})`);
+      else if (s.a === 'wait') parts.push('wait');
+      if (parts.length >= 7) break;
+    }
+    return parts.join(' → ');
+  }
+  summary() {
+    const actions = {};
+    const regions = {};
+    const apps = [];
+    for (const app of this.appData.values()) {
+      const total = Object.values(app.actions || {}).reduce((a, b) => a + b, 0);
+      if (total > 0) apps.push({ name: app.label || app.app, n: total, slug: app.app });
+      for (const [k, n] of Object.entries(app.actions || {})) actions[k] = (actions[k] || 0) + n;
+      for (const [k, n] of Object.entries(app.regions || {})) regions[k] = (regions[k] || 0) + n;
+    }
+    const total = Object.values(actions).reduce((x, y) => x + y, 0);
+    const routines = this.routineList();
+    return {
+      total, actions,
+      apps: apps.sort((a, b) => b.n - a.n).slice(0, 6),
+      regions: this.top(regions, 3).map(([name, n]) => ({ name, n })),
+      shotMs: this.avgMs('screenshot') || this.avgMs('watch'), watchMs: this.avgMs('watch'),
+      lastScale: 0, notes: [], shots: 0, coords: this.topCoords(5),
+      routines: routines.slice(0, 8).map((r) => ({ task: r.task, count: r.count || 1, updatedAt: r.updatedAt || 0, steps: r.steps.length, text: this.routineText(r), app: r.app || '' })),
+      appCount: apps.length,
+    };
+  }
+  hint(task) {
+    const avail = this.availability();
+    if (!avail.available) {
+      return avail.code === 'mismatch'
+        ? `记忆：当前记忆「${avail.activeName}」属于其他显示器（${avail.currentLabel || '当前显示器'} 不匹配），暂不可用；请在 设置 › 天际线 › 记忆 中为当前显示器另建记忆。`
+        : '记忆：' + (avail.message || '当前记忆不可用');
+    }
+    const s = this.summary();
+    const parts = [];
+    const r = this.matchRoutine(task);
+    if (r) parts.push(`记忆命中「${clip(r.task, 24)}」：${this.routineText(r)}`);
+    if (s.apps.length && !r) parts.push('常用应用 ' + s.apps.slice(0, 3).map((x) => x.name).join('/'));
+    const coords = s.coords.slice(0, 2);
+    if (coords.length) parts.push('常用坐标 ' + coords.map((c) => `${c.app || '桌面'} ${c.action}(${c.x},${c.y})`).join(' / '));
+    if (s.regions.length && s.regions[0].n >= 3 && !r) parts.push('常点区域 ' + s.regions[0].name);
+    if (!parts.length) return '';
+    return clip('记忆：' + parts.join('；') + '。', 260);
+  }
+  markdown() {
+    const p = this.profile();
+    const avail = this.availability();
+    const s = this.summary();
+    const lines = [];
+    lines.push('# Skyline Memory');
+    lines.push('');
+    lines.push('- 当前记忆：' + (p ? `「${p.name}」` : '（无）'));
+    if (this.currentDisplay) lines.push('- 当前显示器：' + this.currentDisplay.label);
+    if (p && p.display) lines.push('- 记忆所属显示器：' + (p.display.label || p.display.key));
+    if (!avail.available) lines.push('- ⚠️ ' + (avail.message || '当前记忆不可用'));
+    lines.push('- 存储方式：每个应用独立的 JSON / Markdown 文件，位于 `' + (p ? this.appsDir(p.id) : join(this.dir, 'apps')) + '`');
+    lines.push('- 更新时间：' + (p && p.updatedAt ? new Date(p.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '尚无记录'));
+    lines.push('');
+    lines.push('## 应用文件');
+    if (!this.appData.size) lines.push('- 暂无');
+    else for (const app of this.appData.values()) {
+      const total = Object.values(app.actions || {}).reduce((a, b) => a + b, 0);
+      lines.push(`- ${app.label || app.app}（${app.app}.json / .md）：${total} 次操作，${Object.keys(app.routines || {}).length} 个套路`);
+    }
+    lines.push('');
+    lines.push('## 任务套路');
+    if (!s.routines.length) lines.push('- 暂无');
+    else for (const r of s.routines) lines.push(`- 「${r.task}」${r.app ? '(' + r.app + ')' : ''} ×${r.count}：${r.text}`);
+    return lines.join('\n');
+  }
+  snapshot() {
+    const p = this.profile();
+    const avail = this.availability();
+    const profiles = Object.values(this.index.profiles || {}).map((x) => {
+      const active = x.id === this.index.activeProfileId;
+      let appCount = 0, total = 0, routines = 0;
+      if (active) {
+        appCount = this.appData.size;
+        for (const app of this.appData.values()) {
+          total += Object.values(app.actions || {}).reduce((a, b) => a + b, 0);
+          routines += Object.values(app.routines || {}).filter((r) => r && r.steps && r.steps.length).length;
+        }
+      }
+      return { id: x.id, name: x.name || '未命名', display: x.display || null, active, available: !this.currentDisplay || !x.display || x.display.key === this.currentDisplay.key, total, routines, appCount, updatedAt: x.updatedAt || 0 };
+    }).sort((a, b) => Number(b.active) - Number(a.active) || (b.updatedAt || 0) - (a.updatedAt || 0));
+    const appFiles = [];
+    if (p) {
+      for (const app of this.appData.values()) {
+        const total = Object.values(app.actions || {}).reduce((a, b) => a + b, 0);
+        appFiles.push({
+          slug: app.app, label: app.label || app.app, total,
+          actions: app.actions || {}, coords: Object.keys(app.coords || {}).length,
+          routines: Object.values(app.routines || {}).filter((r) => r && r.steps && r.steps.length).length,
+          updatedAt: app.updatedAt || 0,
+          path: this.appJsonPath(p.id, app.app), mdPath: this.appMdPath(p.id, app.app),
+        });
+      }
+      appFiles.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+    return {
+      path: this.mdPath, indexPath: this.indexPath, appsDir: p ? this.appsDir(p.id) : join(this.dir, 'apps'), dir: this.dir,
+      updatedAt: p ? p.updatedAt || 0 : 0,
+      profileId: p ? p.id : '', profileName: p ? p.name : '',
+      display: this.currentDisplay, availability: avail, profiles,
+      appFiles,
+      summary: this.summary(), markdown: this.markdown(),
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Online dictation (DeepSeek official transcription endpoint) with local fallback
+// ---------------------------------------------------------------------------
+
+const REC_WORKER = join(dirname(fileURLToPath(import.meta.url)), 'record.ps1');
+
+/** Record one utterance with energy VAD and return the WAV path. */
+function recordSpeech(timeoutMs = 18000, device = '') {
+  return new Promise((resolve) => {
+    const out = join(tmpdir(), `skyline-voice-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.wav`);
+    const ps = process.env.SKYLINE_POWERSHELL || 'powershell.exe';
+    const dev = /^\d{1,2}$/.test(String(device || '').trim()) ? String(device).trim() : '-1';
+    let proc;
+    try {
+      proc = spawn(ps, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Sta', '-File', REC_WORKER, '-Out', out, '-Device', dev], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) { resolve({ ok: false, error: error?.message || String(error) }); return; }
+    let buffer = '', done = false;
+    const finish = (value) => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
+    const timer = setTimeout(() => { try { proc.kill(); } catch {} finish({ ok: false, error: '录音超时' }); }, timeoutMs);
+    timer.unref?.();
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line.startsWith('@@SKYLINE_REC@@')) continue;
+        try { finish(JSON.parse(line.slice('@@SKYLINE_REC@@'.length))); } catch { finish({ ok: false, error: '录音结果解析失败' }); }
+      }
+    });
+    proc.stderr.setEncoding('utf8');
+    proc.stderr.on('data', () => {});
+    proc.on('error', (error) => finish({ ok: false, error: error?.message || String(error) }));
+    proc.on('exit', (code) => { if (!done) finish({ ok: false, error: `录音进程已退出（${code}）` }); });
+  });
+}
+
+/** POST the WAV to DeepSeek's /v1/tools/asr or an OpenAI-compatible /audio/transcriptions endpoint. */
+async function transcribeWav(wavInput, prefs, key) {
+  const wav = Buffer.isBuffer(wavInput) ? wavInput : readFileSync(wavInput);
+  let base = String(prefs.sttBaseURL || '').trim().replace(/\/+$/, '');
+  base = base.replace(/\/(?:audio\/transcriptions|tools\/asr)$/i, '');
+  let host = '';
+  try { host = new URL(base).hostname.toLowerCase(); } catch {}
+  const isDeepSeek = host === 'deepseek.com' || host.endsWith('.deepseek.com');
+  if (isDeepSeek && !/\/v1$/i.test(base)) base += '/v1';
+  // DeepSeek official ASR is POST {base}/tools/asr (multipart `file` only; language is auto-detected).
+  // Other OpenAI-compatible providers expose /audio/transcriptions and need a model.
+  const endpoints = isDeepSeek && !prefs.sttModel
+    ? [`${base}/tools/asr`]
+    : [`${base}/audio/transcriptions`, `${base}/tools/asr`];
+  let lastError = null;
+  for (const url of endpoints) {
+    const form = new FormData();
+    form.append('file', new Blob([wav], { type: 'audio/wav' }), 'speech.wav');
+    if (!/\/tools\/asr$/i.test(url)) {
+      if (prefs.sttModel) form.append('model', prefs.sttModel);
+      if (prefs.sttLanguage) form.append('language', prefs.sttLanguage);
+      form.append('response_format', 'json');
+    }
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, accept: 'application/json' }, body: form, signal: AbortSignal.timeout(25000) });
+    } catch (error) {
+      lastError = new Error(error?.name === 'TimeoutError' ? '转写请求超时' : (error?.message || String(error)));
+      continue;
+    }
+    const raw = await res.text();
+    let data = null;
+    try { data = JSON.parse(raw); } catch {}
+    if (!res.ok) {
+      const detail = data && data.error ? (data.error.message || JSON.stringify(data.error)) : raw.slice(0, 160);
+      lastError = new Error(`HTTP ${res.status}：${detail}`);
+      if (res.status === 404 || res.status === 405) continue;
+      throw lastError;
+    }
+    const nested = data && data.data && typeof data.data === 'object' ? data.data : null;
+    const value = data && (typeof data.text === 'string' ? data.text : typeof data.transcript === 'string' ? data.transcript : nested && typeof nested.text === 'string' ? nested.text : '');
+    return String(value || '').trim();
+  }
+  throw lastError || new Error('转写接口不可用');
+}
+
+function memoryDir() {
+  const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() ? process.env.DSH_HOME.trim() : join(homedir(), '.dsh');
+  return join(home, 'storages', 'skyline');
+}
+
+const NEXA_LEGACY_SKILL_IDS = ['nexalite', 'nexamax'];
+/**
+ * Remove Nexa skill files installed by older Skyline versions.
+ * NexaLite / NexaMax are now external-library TOOL GROUPS (nexa_lite_* / nexa_max_*), not DSH skills.
+ */
+function cleanupLegacyNexaSkills() {
+  try {
+    const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() ? process.env.DSH_HOME.trim() : join(homedir(), '.dsh');
+    for (const id of NEXA_LEGACY_SKILL_IDS) {
+      const target = join(home, 'skills', id, 'SKILL.md');
+      if (!existsSync(target)) continue;
+      let current = '';
+      try { current = readFileSync(target, 'utf8'); } catch {}
+      if (!current.includes('dsh-skyline:' + id)) continue;
+      try { unlinkSync(target); } catch {}
+      try { rmdirSync(dirname(target)); } catch {}
+    }
+  } catch {}
+}
+
+// ---------------------------------------------------------------------------
+// Activity projection
+// ---------------------------------------------------------------------------
+
+const clip = (value, max = 100) => typeof value === 'string'
+  ? value.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+  : '';
+
+const STATE_PRIORITY = {
+  waiting: 100, error: 90, tools: 70, streaming: 60, thinking: 55, compacting: 52, retrying: 48,
+  completed: 30, paused: 15, idle: 0,
+};
+const ACTIVE_STATES = ['thinking', 'streaming', 'tools', 'waiting', 'compacting', 'retrying'];
+const TOOL_ACTION_LABELS = {
+  screenshot: '截屏', watch: '观察屏幕', click: '点击', double_click: '双击', right_click: '右键点击',
+  move: '移动鼠标', drag: '拖拽', scroll: '滚动', type: '输入文字', key: '按键', wait: '等待', memory: '整理记忆',
+};
+const TOOL_NAME_LABELS = {
+  skyline_computer: '桌面操控', cua_run_code: '电脑操控', skill: '加载技能', read: '读取文件', write: '写入文件',
+  edit: '编辑文件', bash: '执行命令', pwsh: '执行命令', web_search: '搜索网页', web_fetch: '抓取网页',
+};
+const tailRaw = (value, max = 900) => {
+  const s = String(value || '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' ').replace(/\r\n?/g, '\n');
+  return s.length > max ? s.slice(-max) : s;
+};
+const tailClip = (value, max = 110) => {
+  const s = String(value || '').replace(/```[^\n]*\n?/g, '').replace(/^#{1,6}\s+/gm, '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? '…' + s.slice(-max + 1) : s;
+};
+/** Turn a tool-call argument object into one short human-readable line. */
+function describeToolCall(name, rawArgs) {
+  let args = rawArgs;
+  if (typeof rawArgs === 'string') {
+    try { args = JSON.parse(rawArgs); } catch { args = null; }
+  }
+  if (!args || typeof args !== 'object') return clip(String(rawArgs || ''), 96);
+  const pick = (...keys) => {
+    for (const key of keys) {
+      const v = args[key];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return '';
+  };
+  if (name === 'skyline_computer') {
+    const action = pick('action');
+    const label = TOOL_ACTION_LABELS[action] || action || '操作';
+    let extra = '';
+    if (action === 'type' || action === 'key') extra = pick('text', 'key');
+    else if (['click', 'double_click', 'right_click', 'move', 'drag', 'scroll'].includes(action)) {
+      const x = Number(args.x), y = Number(args.y);
+      if (Number.isFinite(x) && Number.isFinite(y)) extra = `${Math.round(x)},${Math.round(y)}`;
+    } else if (action === 'watch' && args.seconds !== undefined) extra = `${args.seconds} 秒`;
+    return clip(label + (extra ? ' ' + extra : ''), 96);
+  }
+  if (name === 'cua_run_code') return clip(pick('description', 'code'), 96);
+  if (name === 'skill') { const n = pick('name'); return n ? '加载技能 ' + n : ''; }
+  const direct = pick('description', 'command', 'cmd', 'query', 'pattern', 'file_path', 'path', 'url', 'prompt', 'name');
+  if (direct) return clip(direct, 96);
+  const firstString = Object.values(args).find((v) => typeof v === 'string' && v.trim());
+  return clip(firstString || '', 96);
+}
+const isActiveState = (state) => ACTIVE_STATES.includes(state);
+
+/** Plain in-memory activity map for the overlay; keeps only a short live progress summary. */
+export class SkylineActivity {
+  constructor(now = Date.now) {
+    this.now = now;
+    this.sessions = new Map();
+    this.lastActiveId = null;
+    this.turnSerial = 0;
+  }
+
+  entry(id) {
+    if (typeof id !== 'string' || id.length === 0) return null;
+    let item = this.sessions.get(id);
+    if (!item) {
+      if (this.sessions.size >= 120) this.prune(true);
+      item = {
+        id, state: 'idle', title: '', started: 0, ended: 0, updated: this.now(),
+        tools: new Map(), waiting: new Set(), tool: '', toolDetail: '', detail: '', request: '',
+        tasks: [], taskSeq: 0, reasoning: '', liveText: '', steps: 0, step: 0, retry: '',
+        model: '', provider: '', streaming: false, reply: '', summary: '', turnId: 0, computer: false,
+      };
+      this.sessions.set(id, item);
+    }
+    return item;
+  }
+
+  touch(item, id) {
+    item.updated = this.now();
+    this.lastActiveId = id;
+  }
+
+  /** Append one live task-list item, ticking off the previously active step. */
+  addTask(item, text, state = 'active') {
+    const label = clip(String(text || '').trim(), 72);
+    if (!label) return null;
+    for (const t of item.tasks) if (t.state === 'active') t.state = 'done';
+    const task = { id: ++item.taskSeq, text: label, state };
+    item.tasks.push(task);
+    if (item.tasks.length > 12) item.tasks.splice(0, item.tasks.length - 12);
+    return task;
+  }
+
+  finishTasks(item, state = 'done') {
+    for (const t of item.tasks) if (t.state === 'active') t.state = state;
+  }
+
+  set(id, state, extra = {}) {
+    const item = this.entry(id);
+    if (!item) return null;
+    if (state === 'thinking' && Object.hasOwn(extra, 'started')) item.turnId = ++this.turnSerial;
+    Object.assign(item, extra);
+    if (item.state !== state) {
+      item.state = state;
+      item.updated = this.now();
+    }
+    return item;
+  }
+
+  /** Apply one durable session event from the Harness event log. */
+  event(id, event) {
+    if (typeof id !== 'string' || !event || typeof event !== 'object') return;
+    const type = event.type;
+    if (typeof type !== 'string') return;
+    const d = event.data && typeof event.data === 'object' ? event.data : {};
+    const known = new Set([
+      'session/title', 'turn/start', 'step/start', 'tool/call', 'tool/result', 'assistant/message',
+      'assistant/attempt', 'model/selection', 'approval/asked', 'approval/decided', 'compaction/start',
+      'compaction/end', 'llm/retry', 'llm/retry-started', 'turn/end', 'user/message',
+    ]);
+    if (!known.has(type)) {
+      if (this.sessions.has(id)) this.touch(this.sessions.get(id), id);
+      return;
+    }
+    const item = this.entry(id);
+    if (!item) return;
+    const now = this.now();
+    const eventTime = typeof event.time === 'number' && event.time > 0 ? event.time : now;
+    const afterWaiting = () => item.waiting.size > 0 ? 'waiting' : item.tools.size > 0 ? 'tools' : 'thinking';
+    const beginActive = () => {
+      if (isActiveState(item.state) && item.started > 0) return;
+      item.started = eventTime;
+      item.ended = 0;
+    };
+    switch (type) {
+      case 'session/title': {
+        const title = clip(d.title, 80);
+        if (title) item.title = title;
+        item.updated = now;
+        break;
+      }
+      case 'turn/start': {
+        item.tools.clear();
+        item.waiting.clear();
+        item.reply = '';
+        item.summary = '';
+        item.tool = '';
+        item.toolDetail = '';
+        item.detail = '';
+        item.request = '';
+        item.reasoning = '';
+        item.liveText = '';
+        item.steps = 0;
+        item.step = 0;
+        item.retry = '';
+        item.tasks = [];
+        item.taskSeq = 0;
+        item.streaming = false;
+        item.started = eventTime;
+        item.ended = 0;
+        item.turnId = ++this.turnSerial;
+        item.state = 'thinking';
+        this.touch(item, id);
+        break;
+      }
+      case 'step/start': {
+        if (Number.isFinite(Number(d.step))) item.step = Number(d.step);
+        if (item.waiting.size === 0) {
+          item.streaming = false;
+          if (item.tools.size === 0) {
+            item.toolDetail = '';
+            item.detail = tailClip(item.liveText || item.reasoning, 110);
+          }
+          this.set(id, item.tools.size > 0 ? 'tools' : 'thinking');
+        }
+        this.touch(item, id);
+        break;
+      }
+      case 'tool/call': {
+        const callId = typeof d.callId === 'string' ? d.callId : String(d.callId ?? '');
+        const toolName = clip(d.name, 60);
+        if (toolName === TOOL_NAME) item.computer = true;
+        if (callId) item.tools.set(callId, toolName || 'tool');
+        if (toolName) item.tool = toolName;
+        item.toolDetail = describeToolCall(toolName, d.arguments ?? d.input ?? d.args ?? '');
+        item.detail = item.toolDetail;
+        item.reasoning = '';
+        item.liveText = '';
+        const taskLabel = item.toolDetail || TOOL_NAME_LABELS[toolName] || toolName || '调用工具';
+        const taskItem = this.addTask(item, taskLabel);
+        if (taskItem && callId) taskItem.callId = callId;
+        item.steps += 1;
+        if (Number.isFinite(Number(d.step))) item.step = Number(d.step);
+        item.streaming = false;
+        this.set(id, 'tools');
+        this.touch(item, id);
+        break;
+      }
+      case 'tool/result': {
+        const callId = d.message?.toolCallId ?? d.callId;
+        if (typeof callId === 'string') {
+          item.tools.delete(callId);
+          const tk = item.tasks.find((t) => t.callId === callId && t.state === 'active');
+          if (tk) tk.state = (d.isError || d.error) ? 'error' : 'done';
+        } else item.tools.clear();
+        if (item.tools.size === 0) {
+          item.tool = '';
+          item.toolDetail = '';
+          item.detail = tailClip(item.liveText || item.reasoning, 110);
+        }
+        this.set(id, item.waiting.size > 0 ? 'waiting' : item.tools.size > 0 ? 'tools' : 'thinking');
+        this.touch(item, id);
+        break;
+      }
+      case 'assistant/message': {
+        const content = Array.isArray(d.message?.content) ? d.message.content : [];
+        const text = content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join(' ');
+        const reasoning = content.filter(block => block?.type === 'reasoning' && typeof block.text === 'string').map(block => block.text).join(' ');
+        if (reasoning.trim()) item.reasoning = tailRaw(reasoning, 900);
+        if (text.trim()) {
+          item.reply = text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' ').replace(/```[^\n]*\n?/g, '').replace(/^#{1,6}\s+/gm, '').replace(/\*\*|__|`/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
+        }
+        if (item.tools.size === 0 && item.waiting.size === 0) {
+          item.detail = tailClip(reasoning, 110) || tailClip(text, 110);
+        }
+        item.liveText = '';
+        this.touch(item, id);
+        break;
+      }
+      case 'assistant/attempt': {
+        const model = clip(d.source?.model ?? d.model, 60);
+        if (model) item.model = model;
+        const provider = clip(d.source?.provider ?? d.provider, 60);
+        if (provider) item.provider = provider;
+        this.touch(item, id);
+        break;
+      }
+      case 'model/selection': {
+        const model = clip(d.model?.id ?? d.selection?.model ?? (typeof d.model === 'string' ? d.model : ''), 60);
+        const provider = clip(d.model?.provider ?? d.selection?.provider ?? d.provider ?? '', 60);
+        if (model) item.model = model;
+        if (provider) item.provider = provider;
+        item.updated = now;
+        break;
+      }
+      case 'approval/asked': {
+        item.waiting.add(typeof d.id === 'string' ? d.id : 'approval');
+        item.detail = clip(d.toolName || d.reason || item.tool || item.toolDetail || '等待确认', 96);
+        this.set(id, 'waiting');
+        this.touch(item, id);
+        break;
+      }
+      case 'approval/decided': {
+        if (typeof d.id === 'string') item.waiting.delete(d.id);
+        else item.waiting.clear();
+        item.detail = '';
+        this.set(id, afterWaiting());
+        this.touch(item, id);
+        break;
+      }
+      case 'compaction/start': {
+        item.detail = '整理上下文…';
+        this.set(id, 'compacting');
+        this.touch(item, id);
+        break;
+      }
+      case 'compaction/end': {
+        item.detail = '';
+        this.set(id, d.error ? 'error' : afterWaiting());
+        this.touch(item, id);
+        break;
+      }
+      case 'llm/retry': {
+        const failure = d.failure?.message || d.failure?.code || '';
+        const attempt = d.retry ? `第 ${d.retry}/${d.maxRetries || 5} 次` : '';
+        item.retry = attempt;
+        item.detail = clip([failure, attempt].filter(Boolean).join(' · ') || '请求失败，正在重试', 110);
+        this.addTask(item, '请求重试' + (attempt ? ' · ' + attempt : ''));
+        this.set(id, 'retrying');
+        this.touch(item, id);
+        break;
+      }
+      case 'llm/retry-started': {
+        this.set(id, afterWaiting());
+        this.touch(item, id);
+        break;
+      }
+      case 'turn/end': {
+        const reason = d.reason?.kind;
+        const state = reason === 'completed' ? 'completed' : reason === 'aborted' ? 'paused' : 'error';
+        const started = item.started > 0 ? item.started : eventTime;
+        item.tools.clear();
+        item.waiting.clear();
+        item.tool = '';
+        item.toolDetail = '';
+        item.streaming = false;
+        item.retry = '';
+        item.ended = Math.max(eventTime, started);
+        if (state === 'completed') item.summary = clip(item.reply, 160);
+        item.detail = state === 'completed' ? clip(item.summary || '', 110)
+          : state === 'paused' ? '已停止'
+          : clip(d.reason?.error?.message || d.reason?.message || '执行失败', 110);
+        this.finishTasks(item, state === 'error' ? 'error' : 'done');
+        item.reasoning = '';
+        item.liveText = '';
+        this.set(id, state);
+        this.touch(item, id);
+        break;
+      }
+      case 'user/message': {
+        const blocks = Array.isArray(d.content) ? d.content : [];
+        const text = blocks.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join(' ').trim();
+        if (text && !/^<system-reminder>/i.test(text)) {
+          item.request = clip(text, 80);
+          if (!isActiveState(item.state)) {
+            item.started = eventTime;
+            item.ended = 0;
+            item.steps = 0;
+            item.step = 0;
+            item.detail = '';
+            item.reasoning = '';
+            item.liveText = '';
+            item.retry = '';
+            this.set(id, 'thinking');
+          }
+        }
+        this.touch(item, id);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** Apply one transient assistant stream frame. */
+  stream(id, frame) {
+    if (typeof id !== 'string' || !frame || typeof frame !== 'object') return;
+    const item = this.entry(id);
+    if (!item) return;
+    const now = this.now();
+    const busy = item.waiting.size > 0 || item.tools.size > 0;
+    if (frame.type === 'start') {
+      item.streaming = true;
+      if (!isActiveState(item.state)) {
+        item.started = now;
+        item.ended = 0;
+        item.reasoning = '';
+        item.liveText = '';
+        item.tool = '';
+        item.toolDetail = '';
+        item.detail = '';
+        item.retry = '';
+        item.steps = 0;
+        item.step = 0;
+        item.request = '';
+        item.tasks = [];
+        item.taskSeq = 0;
+        this.set(id, 'thinking');
+      } else if (!busy && item.state !== 'tools' && item.state !== 'retrying') {
+        this.set(id, 'thinking');
+      }
+      this.touch(item, id);
+      return;
+    }
+    if (frame.type === 'end') {
+      item.streaming = false;
+      item.liveText = '';
+      this.touch(item, id);
+      return;
+    }
+    if (frame.type !== 'chunk') return;
+    const chunk = frame.chunk ?? {};
+    if (chunk.type === 'reasoning-delta' || (chunk.type === 'block-start' && chunk.blockType === 'reasoning')) {
+      item.streaming = true;
+      if (typeof chunk.text === 'string' && chunk.text) item.reasoning = tailRaw(item.reasoning + chunk.text, 900);
+      if (!busy) {
+        this.set(id, 'thinking');
+        if (item.reasoning) item.detail = tailClip(item.reasoning, 110);
+      }
+      this.touch(item, id);
+    } else if (chunk.type === 'text-delta' || (chunk.type === 'block-start' && chunk.blockType === 'text')) {
+      item.streaming = true;
+      if (typeof chunk.text === 'string' && chunk.text) item.liveText = tailRaw(item.liveText + chunk.text, 1200);
+      if (!busy) {
+        this.set(id, 'streaming');
+        if (item.liveText) item.detail = tailClip(item.liveText, 110);
+      }
+      this.touch(item, id);
+    } else if (chunk.type === 'tool-call-delta' || (chunk.type === 'block-start' && chunk.blockType === 'toolCall')) {
+      if (typeof chunk.name === 'string' && chunk.name.trim()) item.tool = clip(chunk.name, 60);
+      if (!busy) {
+        this.set(id, 'tools');
+        if (item.tool && !item.detail) item.detail = item.tool;
+      }
+      this.touch(item, id);
+    }
+  }
+
+  status(id, status) {
+    if (typeof id !== 'string') return;
+    if (status === 'running') {
+      const item = this.entry(id);
+      if (!item) return;
+      if (!isActiveState(item.state)) {
+        this.set(id, 'thinking', { started: this.now(), ended: 0, detail: '', retry: '' });
+      }
+      this.touch(item, id);
+    }
+  }
+
+  error(id) {
+    if (typeof id !== 'string') return;
+    const item = this.entry(id);
+    if (!item) return;
+    const now = this.now();
+    item.tools.clear();
+    item.waiting.clear();
+    item.tool = '';
+    item.toolDetail = '';
+    item.streaming = false;
+    item.ended = Math.max(now, item.started || now);
+    item.detail = item.detail || '执行失败';
+    this.finishTasks(item, 'error');
+    this.set(id, 'error', { ended: item.ended });
+    this.touch(item, id);
+  }
+
+  disposed(id) {
+    if (typeof id !== 'string') return;
+    const item = this.sessions.get(id);
+    if (!item) return;
+    if (isActiveState(item.state)) {
+      const now = this.now();
+      item.tools.clear();
+      item.waiting.clear();
+      item.tool = '';
+      item.toolDetail = '';
+      item.streaming = false;
+      item.ended = Math.max(now, item.started || now);
+      item.detail = '已停止';
+      this.finishTasks(item, 'done');
+      this.set(id, 'paused', { ended: item.ended });
+    }
+    this.touch(item, id);
+  }
+
+  /** Expire transient states and forget old idle rows. */
+  prune(force = false) {
+    const now = this.now();
+    for (const [id, item] of this.sessions) {
+      const age = now - item.updated;
+      if ((item.state === 'completed' || item.state === 'paused') && age > 9000) item.state = 'idle';
+      else if (item.state === 'error' && age > 25000) item.state = 'idle';
+      else if (item.state === 'streaming' && age > 90000) item.state = 'idle';
+      else if (['thinking', 'tools', 'waiting', 'compacting', 'retrying'].includes(item.state) && age > 300000) {
+        item.state = 'idle';
+        item.streaming = false;
+        item.tools.clear();
+        item.waiting.clear();
+      }
+      if (item.state === 'idle' && age > 2 * 60 * 60 * 1000) this.sessions.delete(id);
+    }
+    if (this.sessions.size > 120 || force) {
+      const rows = [...this.sessions.values()].sort((a, b) => b.updated - a.updated);
+      for (const row of rows.slice(120)) this.sessions.delete(row.id);
+    }
+  }
+
+  snapshot() {
+    this.prune();
+    const now = this.now();
+    const rows = [...this.sessions.values()]
+      .filter(item => item.state !== 'idle' || now - item.updated < 30 * 60 * 1000)
+      .sort((a, b) => (STATE_PRIORITY[b.state] ?? 0) - (STATE_PRIORITY[a.state] ?? 0) || b.updated - a.updated)
+      .slice(0, 12)
+      .map(item => ({
+        id: item.id,
+        title: item.title,
+        state: item.state,
+        started: item.started,
+        ended: item.ended,
+        updated: item.updated,
+        tool: item.tool,
+        toolDetail: item.toolDetail,
+        detail: item.detail,
+        request: item.request,
+        steps: item.steps,
+        step: item.step,
+        retry: item.retry,
+        model: item.model,
+        provider: item.provider,
+        streaming: item.streaming,
+        summary: item.summary,
+        tasks: (item.tasks || []).slice(-4).map((t) => ({ text: t.text, state: t.state })),
+        computer: item.computer === true,
+      }));
+    const live = rows.find(row => row.state !== 'idle' && row.state !== 'completed' && row.state !== 'paused');
+    const active = live?.id ?? this.lastActiveId ?? rows[0]?.id ?? null;
+    return { activeSessionId: active, lastActiveId: this.lastActiveId, sessions: rows };
+  }
+}
+
+function seedRunningAgents(ctx, activity) {
+  try {
+    const agents = ctx.get?.('agents') ?? ctx.agents;
+    const list = typeof agents?.list === 'function' ? agents.list() : [];
+    for (const agent of list) {
+      if (agent?.status === 'running' && agent.session?.id) {
+        activity.set(agent.session.id, 'thinking', { started: Date.now(), ended: 0 });
+        const title = clip(agent.session.title ?? agent.session.meta?.title ?? '', 80);
+        if (title) activity.entry(agent.session.id).title = title;
+      }
+    }
+  } catch {}
+}
+
+function attachActivity(ctx, activity, hooks = {}) {
+  const listeners = [];
+  const on = (event, callback) => {
+    try { listeners.push(ctx.on(event, callback, { global: true })); } catch {}
+  };
+  on('session/event', (session, event) => {
+    const id = typeof session === 'string' ? session : session?.id;
+    if (id) activity.event(id, event);
+    try {
+      if (typeof hooks.onTurnBoundary === 'function' && event && (event.type === 'turn/start' || event.type === 'turn/end')) hooks.onTurnBoundary(event.type, id);
+    } catch {}
+  });
+  on('agent/assistant-stream', (payload) => {
+    const id = payload?.agent?.session?.id;
+    if (id) activity.stream(id, payload.frame);
+  });
+  on('agent/status', (payload) => {
+    const id = payload?.agent?.session?.id;
+    if (id) activity.status(id, payload.status);
+  });
+  on('agent/error', (payload) => {
+    const id = payload?.agent?.session?.id;
+    if (id) activity.error(id);
+  });
+  on('agent/disposed', (payload) => {
+    const id = payload?.agent?.session?.id;
+    if (id) activity.disposed(id);
+  });
+  return () => { for (const dispose of listeners.splice(0)) { try { dispose?.(); } catch {} } };
+}
+
+// ---------------------------------------------------------------------------
+// Reasoning / sub-agent policy (dynamic system prompt)
+// ---------------------------------------------------------------------------
+
+/** Dynamic Skyline reasoning / sub-agent / computer-use policy section for the system prompt. */
+export function buildReasoningSection(prefs) {
+  const mode = ['single', 'multi', 'super'].includes(prefs?.reasoningMode) ? prefs.reasoningMode : 'single';
+  const appMode = prefs?.appMode === 'nexamax' ? 'nexamax' : prefs?.appMode === 'nexalite' ? 'nexalite' : 'normal';
+  const toolGroup = appMode === 'nexamax' ? 'nexa_max_*' : appMode === 'nexalite' ? 'nexa_lite_*' : 'skyline_computer';
+  const maxAgents = Math.max(1, Math.min(128, Number.isFinite(Number(prefs?.maxAgents)) ? Math.round(Number(prefs.maxAgents)) : 8));
+  const lines = [];
+  lines.push('## Skyline 思考与协作逻辑');
+  lines.push('- 连续执行，不要停下来：收到任务后直接连续调用工具推进，直到完成或确实需要用户提供权限/信息/关键选择；不要每完成一步就停下来汇报或征求确认，不要只描述计划而不执行。完成后用一两句话总结。');
+  if (appMode === 'nexalite') {
+    lines.push('- 电脑操控使用 NexaLite 自写外部库工具组（`nexa_lite_screen` / `nexa_lite_action` / `nexa_lite_memory`，魔改 computer use 极速版）：用 `nexa_lite_screen` 截图或 watch，用 `nexa_lite_action` 执行鼠标键盘动作，用 `nexa_lite_memory` 读写记忆；优先复用记忆，能直接点击/输入就不再截图确认；需要等待画面变化时用 screen 工具的 watch（seconds 建议 1–3，变化稳定后自动提前返回），不要用 wait 长时间空等；不要调用 skyline_computer、nexa_max_* 或 cua_*。');
+  } else if (appMode === 'nexamax') {
+    lines.push('- 电脑操控使用 NexaMax 自写外部库工具组（`nexa_max_screen` / `nexa_max_action` / `nexa_max_batch` / `nexa_max_memory`，魔改 computer use 满血版）：用 `nexa_max_screen` 高清截图、observe 智能对比（画面无变化时只返回文字、不重复传图）或 watch 等待变化；单步鼠标键盘动作用 `nexa_max_action`，连续多步固定流程用 `nexa_max_batch` 一次完成，记忆用 `nexa_max_memory`；优先复用记忆，保持连续高速执行；不要调用 skyline_computer、nexa_lite_* 或 cua_*。');
+  } else {
+    lines.push('- 电脑操控使用 `skyline_computer`：先观察再操作，减少重复截图；需要等待画面变化时用 watch（seconds 建议 1–3，变化稳定后自动提前返回），不要用 wait 长时间空等。');
+  }
+  if (mode === 'multi') {
+    lines.push(`- 当前推理模式：多线程（子智能体并行思考），最大线程数：${maxAgents}（同一时刻最多 ${maxAgents} 个子智能体并行；任务更多时按波次分批启动，不要超过该上限）。先快速判断任务是否可并行：把彼此独立的部分拆成子任务，在同一条 assistant 消息中并行调用 \`subagent\`（需要继承完整上下文时用 \`subagent_fork\`），不要每次只启动一个然后干等；如果当前会话未提供委派工具，则由你自己直接完成。`);
+    lines.push('- 子任务提示词要写清目标、范围、输入、交付物与输出格式，并要求子智能体先独立拆解思考、再执行、最后自检并返回简洁且自包含的结果。启动后主线继续做不依赖子结果的工作；需要等待结果时不要空轮询，结束本轮等待完成通知或按工具说明收集结果。');
+    lines.push(`- 汇总阶段由你负责合并、去重、交叉校验子智能体结果，再给出最终答案。桌面只有一套鼠标键盘：同一时刻只能有一个执行者调用当前桌面工具组（\`${toolGroup}\`，默认是你自己），子智能体只做不碰桌面的并行工作（检索、读文件、分析、对比、规划、校验等），除非你明确把桌面操作交给唯一一个子智能体并停止自己的桌面调用。`);
+    lines.push('- 简单任务（一步或几步固定流程即可完成）不要强行使用子智能体，直接快速完成以节省 token。');
+  } else if (mode === 'super') {
+    lines.push(`- 当前推理模式：Super（1 个主智能体指导多个子智能体），最大线程数：${maxAgents}（同一时刻最多 ${maxAgents} 个子智能体并行；更大的任务拆分后按波次分批启动，不要超过该上限）。你是主智能体 Lead：先快速分析目标并拆成可并行的子任务，明确每个子智能体的职责、输入、交付物与验收标准；然后在同一条 assistant 消息中并行启动多个子智能体（\`subagent\` / \`subagent_fork\`，给每个起清晰的 \`name\` 与 3–5 词 \`description\`）。任务较大、需要分阶段或结构化结果时，用 \`workflow\` 编排多智能体分阶段执行；如果当前会话未提供委派工具，则由你自己直接完成。`);
+    lines.push('- 任务分配与跟踪：把最合适的子任务分配给对应子智能体，并在每个子任务提示词中要求其独立拆解思考、执行并自检；如当前工具集提供 `list_agents` / `send_message` / `wait_agent`，可用它们补充指令、跟踪进度和等待结果，但不要空轮询；主线同时推进自己能做的部分。');
+    lines.push('- 汇总：所有子智能体完成后，由你统一回收、去重、交叉验证、补齐遗漏并输出最终答案；关键结论必须以你核验后的结果为准。');
+    lines.push(`- 桌面只有一套鼠标键盘：默认只有你（Lead）调用当前桌面工具组（\`${toolGroup}\`）并保持连续高速执行；子智能体只做不碰桌面的并行工作（调研、读文件、规划、分析、校验等）。以桌面操作为主的任务由你直接连续操作，避免多个智能体争抢鼠标键盘。`);
+    lines.push('- 简单任务不要过度编排，直接快速完成；Super 模式用于需要并行拆解与统一汇总的复杂任务。');
+  } else {
+    lines.push('- 当前推理模式：单线程。全部推理与工具调用由你自己完成，不调用 `subagent` / `subagent_fork` / `workflow` 等委派编排工具；简单任务直接快速执行。');
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Nexa external-library tools (classic / NexaLite / NexaMax)
+// ---------------------------------------------------------------------------
+
+/** Compatibility wrapper: classic Skyline computer-use tool definition (`skyline_computer`). */
+export function createComputerTool(ctx, computer, options = {}) {
+  return nexa_createComputerUse(ctx, computer, {
+    ...options,
+    variant: options.variant || 'classic',
+    toolName: options.toolName || 'skyline_computer',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// HTTP routes
+// ---------------------------------------------------------------------------
+
+const STATE_PATH = '/skyline/api/state';
+const ACTIVATE_PATH = '/skyline/api/lanes/activate';
+const MEMORY_PATH = '/skyline/api/memory';
+const WAKE_PATH = '/skyline/api/wake';
+const MICS_PATH = '/skyline/api/mics';
+const LOCALES_PATH = '/skyline/locales';
+const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'language');
+const LANGUAGE_PACKS_PATH = '/skyline/api/language-packs';
+const LANGUAGE_PACKS_INSTALL_PATH = '/skyline/api/language-packs/install';
+const UPDATE_CHECK_PATH = '/skyline/api/update-check';
+const SKYLINE_VERSION = '1.0.0.0';
+const SKYLINE_BUILD_DATE = '2026-12-22';
+const SKYLINE_REPO_URL = 'https://github.com/xiaobocm/skyline';
+const SKYLINE_SUPPORT_EMAIL = 'support@sinoflare.com';
+const LANGUAGE_REPO_BASE = 'https://raw.githubusercontent.com/xiaobocm/skyline/main/language';
+const LOCALE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
+
+function languageStorageDir() {
+  const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() ? process.env.DSH_HOME.trim() : join(homedir(), '.dsh');
+  return join(home, 'storages', 'skyline', 'languages');
+}
+
+function parseLocalePackFile(path, fallbackId) {
+  try {
+    let text = readFileSync(path, 'utf8');
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    const raw = JSON.parse(text);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const dictionary = raw.dictionary && typeof raw.dictionary === 'object' && !Array.isArray(raw.dictionary) ? raw.dictionary : null;
+    if (!dictionary) return null;
+    return {
+      id: String(raw.id || fallbackId),
+      label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 60) : String(fallbackId),
+      fallback: typeof raw.fallback === 'string' && raw.fallback.trim() ? raw.fallback.trim() : null,
+      dictionary,
+    };
+  } catch { return null; }
+}
+
+function readLocalePack(id) {
+  if (!LOCALE_ID_RE.test(String(id || ''))) return null;
+  for (const dir of [languageStorageDir(), LOCALES_DIR]) {
+    const pack = parseLocalePackFile(join(dir, `${id}.json`), id);
+    if (pack) return pack;
+  }
+  return null;
+}
+
+/** Bundled default packs (en / zh) plus downloaded packs (which override bundled entries with the same id). */
+function listLocalePacks() {
+  const seen = new Map();
+  for (const dir of [languageStorageDir(), LOCALES_DIR]) {
+    try {
+      for (const fileName of readdirSync(dir)) {
+        if (!fileName.toLowerCase().endsWith('.json')) continue;
+        const id = fileName.slice(0, -5);
+        if (!LOCALE_ID_RE.test(id) || seen.has(id)) continue;
+        const pack = parseLocalePackFile(join(dir, fileName), id);
+        if (pack) seen.set(id, { id, label: pack.label, fallback: pack.fallback || 'en', builtin: id === 'zh' || id === 'en', downloaded: dir === languageStorageDir() });
+      }
+    } catch {}
+  }
+  const rank = (id) => (id === 'en' ? 0 : id === 'zh' ? 1 : 2);
+  return [...seen.values()].sort((a, b) => (rank(a.id) - rank(b.id)) || a.label.localeCompare(b.label));
+}
+
+async function fetchRemoteJson(url, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => { try { controller.abort(); } catch {} }, timeoutMs);
+  timer.unref?.();
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json', 'user-agent': `Skyline/${SKYLINE_VERSION}` } });
+    if (!res || !res.ok) throw new Error(`GitHub HTTP ${res ? res.status : 'error'}`);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+
+function sendJson(res, status, body) {
+  if (!res || res.destroyed || res.writableEnded) return;
+  const payload = JSON.stringify(body);
+  try {
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-length': Buffer.byteLength(payload),
+    });
+    res.end(payload);
+  } catch {}
+}
+
+async function readJsonBody(req, limit = 16384) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > limit) {
+      const error = new Error('请求体过大');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(buffer);
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error('请求体不是合法的 JSON');
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
+  const wakePublic = () => {
+    if (typeof extras.wakeInfo === 'function') return extras.wakeInfo();
+    return { enabled: false, voice: false, hotkey: '', island: false, action: null, running: false, ready: false, hotkeyOk: false, voiceReady: false, voiceError: '', hotkeyError: '', installed: [], seq: 0, at: 0, source: '', phrase: '', voice: { active: false, text: '', seq: 0, finalSeq: 0 } };
+  };
+  const stateHandler = async (req, res) => {
+    try {
+      // The overlay polls with ?session=<current UI session>; remember it so voice prompts can be sent host-side in the background.
+      try {
+        const q = new URL(req.url || '/', 'http://x').searchParams.get('session');
+        if (q && extras.bridge) extras.bridge.currentSessionId = q;
+      } catch {}
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') {
+        res.setHeader?.('allow', 'GET, HEAD');
+        sendJson(res, 405, { ok: false, error: '只支持 GET' });
+        return;
+      }
+      const snapshot = activity.snapshot();
+      const prefs = readCurrentPrefs();
+      sendJson(res, 200, {
+        ok: true,
+        now: Date.now(),
+        version: SKYLINE_VERSION,
+        buildDate: SKYLINE_BUILD_DATE,
+        repo: SKYLINE_REPO_URL,
+        prefs,
+        activeLane: prefs.activeLane,
+        activeSessionId: snapshot.activeSessionId,
+        lastActiveId: snapshot.lastActiveId,
+        sessions: snapshot.sessions,
+        wake: wakePublic(),
+      });
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' });
+    }
+  };
+
+  const activateHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'POST').toUpperCase();
+      if (method !== 'POST') {
+        res.setHeader?.('allow', 'POST');
+        sendJson(res, 405, { ok: false, error: '只支持 POST' });
+        return;
+      }
+      let body;
+      try {
+        body = await readJsonBody(req, 16384);
+      } catch (error) {
+        sendJson(res, error.statusCode || 400, { ok: false, error: error.message });
+        return;
+      }
+      const lane = body?.lane === 'fast' || body?.lane === 'deep' ? body.lane : undefined;
+      const provider = typeof body?.provider === 'string' ? body.provider.trim() : '';
+      const model = typeof body?.model === 'string' ? body.model.trim() : '';
+      const effort = typeof body?.reasoningEffort === 'string' ? body.reasoningEffort.trim() : '';
+      if (!provider || !model) {
+        sendJson(res, 400, { ok: false, error: 'provider 和 model 不能为空' });
+        return;
+      }
+      if (provider.length > 128 || model.length > 256 || effort.length > 64) {
+        sendJson(res, 400, { ok: false, error: 'provider、model 或 reasoningEffort 过长' });
+        return;
+      }
+      const selection = { provider, model, ...(effort ? { reasoningEffort: effort } : {}) };
+      const target = ctx.get?.('agentDefaultModel') ?? ctx.agentDefaultModel;
+      if (!target || typeof target.saveSelection !== 'function') {
+        sendJson(res, 503, { ok: false, error: '宿主未提供默认模型服务（agentDefaultModel），无法保存通道' });
+        return;
+      }
+      try {
+        await target.saveSelection(selection);
+      } catch (error) {
+        sendJson(res, 500, { ok: false, error: `保存默认模型失败：${error?.message ?? String(error)}` });
+        return;
+      }
+      sendJson(res, 200, { ok: true, selection, ...(lane ? { lane } : {}) });
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' });
+    }
+  };
+
+  const memoryHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') { res.setHeader?.('allow', 'GET, HEAD, POST'); sendJson(res, 405, { ok: false, error: '只支持 GET 或 POST' }); return; }
+      try { if (typeof extras.refreshDisplay === 'function') await extras.refreshDisplay(true); } catch {}
+      const prefs = readCurrentPrefs();
+      const snapshot = () => ({ ok: true, enabled: prefs.memoryEnabled !== false, mode: prefs.captureMode, ...(extras.memory ? extras.memory.snapshot() : {}) });
+      if (method === 'GET' || method === 'HEAD') { sendJson(res, 200, snapshot()); return; }
+      let body;
+      try { body = await readJsonBody(req, 4096); } catch (error) { sendJson(res, error.statusCode || 400, { ok: false, error: error.message }); return; }
+      if (!extras.memory) { sendJson(res, 503, { ok: false, error: '记忆服务不可用' }); return; }
+      const op = body?.op;
+      if (op === 'clear') extras.memory.clear();
+      else if (op === 'note') { if (!extras.memory.addNote(body?.note)) { sendJson(res, 400, { ok: false, error: 'note 不能为空' }); return; } }
+      else if (op === 'newProfile') extras.memory.createProfileForDisplay(body?.name);
+      else if (op === 'switchProfile') { if (!extras.memory.switchProfile(body?.profileId)) { sendJson(res, 400, { ok: false, error: '记忆配置不存在' }); return; } }
+      else if (op === 'deleteProfile') { if (!extras.memory.deleteProfile(body?.profileId)) { sendJson(res, 400, { ok: false, error: '记忆配置不存在' }); return; } }
+      else if (op === 'clearApp') { if (!extras.memory.clearApp(body?.slug)) { sendJson(res, 400, { ok: false, error: '应用记忆不存在' }); return; } }
+      else { sendJson(res, 400, { ok: false, error: '未知操作' }); return; }
+      sendJson(res, 200, snapshot());
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  const wakeHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method === 'GET' || method === 'HEAD') { sendJson(res, 200, { ok: true, ...wakePublic() }); return; }
+      if (method !== 'POST') { res.setHeader?.('allow', 'GET, HEAD, POST'); sendJson(res, 405, { ok: false, error: '只支持 GET 或 POST' }); return; }
+      let body;
+      try { body = await readJsonBody(req, 4096); } catch (error) { sendJson(res, error.statusCode || 400, { ok: false, error: error.message }); return; }
+      if (body?.op === 'test') { if (extras.wake) extras.wake.fire('test', 'test'); else { sendJson(res, 503, { ok: false, error: '唤醒服务不可用' }); return; } }
+      else if (body?.op === 'dictation-test') { if (extras.wake && typeof extras.wake.simulateVoice === 'function') extras.wake.simulateVoice(body.text); else { sendJson(res, 503, { ok: false, error: '唤醒服务不可用' }); return; } }
+      sendJson(res, 200, { ok: true, ...wakePublic() });
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  let micsCache = null, micsAt = 0;
+  const micsHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
+      if (!micsCache || Date.now() - micsAt > 30000) { micsCache = await listMicDevices(); micsAt = Date.now(); }
+      sendJson(res, 200, { ok: true, devices: micsCache });
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  // Language packs: embedded-default en/zh plus any JSON packs in plugin language/ or downloaded storages/skyline/languages/.
+  const localesHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
+      const url = new URL(req.url || '/', 'http://x');
+      const sub = url.pathname.startsWith(LOCALES_PATH) ? url.pathname.slice(LOCALES_PATH.length).replace(/^\/+/, '') : '';
+      if (!sub) { sendJson(res, 200, { ok: true, default: 'en', packs: listLocalePacks() }); return; }
+      let id = sub.split('/')[0];
+      try { id = decodeURIComponent(id); } catch {}
+      const pack = readLocalePack(id);
+      if (!pack) { sendJson(res, 404, { ok: false, error: '语言包不存在' }); return; }
+      sendJson(res, 200, { ok: true, id: pack.id, label: pack.label, fallback: pack.fallback, dictionary: pack.dictionary });
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  // Remote language-pack catalogue fetched directly from GitHub (language/index.json in the Skyline repository).
+  const languagePacksHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
+      const local = new Map(listLocalePacks().map((p) => [p.id, p]));
+      try {
+        const index = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/index.json`, 8000);
+        const rawPacks = Array.isArray(index?.packs) ? index.packs : [];
+        const packs = rawPacks.map((p) => ({
+          id: String(p?.id || ''),
+          label: String(p?.label || p?.nativeLabel || p?.id || ''),
+          nativeLabel: String(p?.nativeLabel || p?.label || p?.id || ''),
+          fallback: String(p?.fallback || 'en'),
+          installed: local.has(String(p?.id || '')),
+        })).filter((p) => LOCALE_ID_RE.test(p.id));
+        sendJson(res, 200, { ok: true, source: 'github', repo: SKYLINE_REPO_URL, packs });
+      } catch (error) {
+        sendJson(res, 200, {
+          ok: true, source: 'local', offline: true, repo: SKYLINE_REPO_URL,
+          error: String(error?.message || error),
+          packs: listLocalePacks().map((p) => ({ id: p.id, label: p.label, nativeLabel: p.label, fallback: p.fallback, installed: true, builtin: p.builtin })),
+        });
+      }
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  // Download one language pack JSON from GitHub into storages/skyline/languages/<id>.json.
+  const languageInstallHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'POST').toUpperCase();
+      if (method !== 'POST') { res.setHeader?.('allow', 'POST'); sendJson(res, 405, { ok: false, error: '只支持 POST' }); return; }
+      let body;
+      try { body = await readJsonBody(req, 4096); } catch (error) { sendJson(res, error.statusCode || 400, { ok: false, error: error.message }); return; }
+      const id = String(body?.id || '').trim();
+      if (!LOCALE_ID_RE.test(id)) { sendJson(res, 400, { ok: false, error: 'invalid language pack id' }); return; }
+      if (id === 'en' || id === 'zh') { sendJson(res, 400, { ok: false, error: 'built-in language pack' }); return; }
+      let pack;
+      try { pack = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/${encodeURIComponent(id)}.json`, 10000); } catch (error) { sendJson(res, 502, { ok: false, error: String(error?.message || error) }); return; }
+      const dictionary = pack && pack.dictionary && typeof pack.dictionary === 'object' && !Array.isArray(pack.dictionary) ? pack.dictionary : null;
+      if (!dictionary) { sendJson(res, 502, { ok: false, error: 'invalid language pack format from GitHub' }); return; }
+      const dir = languageStorageDir();
+      mkdirSync(dir, { recursive: true });
+      const record = {
+        id,
+        label: typeof pack.label === 'string' && pack.label.trim() ? pack.label.trim().slice(0, 60) : id,
+        fallback: typeof pack.fallback === 'string' && pack.fallback.trim() ? pack.fallback.trim() : 'en',
+        dictionary,
+      };
+      writeFileSync(join(dir, `${id}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
+      sendJson(res, 200, { ok: true, id, label: record.label, fallback: record.fallback, source: 'github' });
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  // Check the latest GitHub release against the current build.
+  const updateCheckHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
+      try {
+        const info = await fetchRemoteJson('https://api.github.com/repos/xiaobocm/skyline/releases/latest', 8000);
+        const tag = String(info?.tag_name || info?.name || '').replace(/^v/i, '').trim();
+        const latest = tag || SKYLINE_VERSION;
+        const parts = (v) => String(v || '').split(/[^0-9]+/).filter(Boolean).slice(0, 4).map((n) => Number(n) || 0);
+        const a = parts(latest), b = parts(SKYLINE_VERSION);
+        let hasUpdate = false;
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          const x = a[i] || 0, y = b[i] || 0;
+          if (x > y) { hasUpdate = true; break; }
+          if (x < y) break;
+        }
+        sendJson(res, 200, {
+          ok: true, current: SKYLINE_VERSION, buildDate: SKYLINE_BUILD_DATE, latest, hasUpdate,
+          url: String(info?.html_url || `${SKYLINE_REPO_URL}/releases`), name: String(info?.name || tag || ''), publishedAt: String(info?.published_at || ''),
+        });
+      } catch (error) { sendJson(res, 502, { ok: false, error: String(error?.message || error), repo: SKYLINE_REPO_URL }); }
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
+  return [
+    { kind: 'exact', path: STATE_PATH, handler: stateHandler },
+    { kind: 'exact', path: ACTIVATE_PATH, handler: activateHandler },
+    { kind: 'exact', path: MEMORY_PATH, handler: memoryHandler },
+    { kind: 'exact', path: WAKE_PATH, handler: wakeHandler },
+    { kind: 'exact', path: MICS_PATH, handler: micsHandler },
+    { kind: 'exact', path: LANGUAGE_PACKS_PATH, handler: languagePacksHandler },
+    { kind: 'exact', path: LANGUAGE_PACKS_INSTALL_PATH, handler: languageInstallHandler },
+    { kind: 'exact', path: UPDATE_CHECK_PATH, handler: updateCheckHandler },
+    { kind: 'prefix', path: LOCALES_PATH, handler: localesHandler },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Plugin entry
+// ---------------------------------------------------------------------------
+
+function warn(ctx, message, error) {
+  try {
+    const line = error === undefined ? message : `${message}: ${error?.message ?? String(error)}`;
+    if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(`[dsh-skyline] ${line}`);
+  } catch {}
+}
+
+export function apply(ctx, config = {}) {
+  try { cleanupLegacyNexaSkills(); } catch {}
+  const activity = new SkylineActivity();
+  const computer = new Computer();
+  const memory = new SkylineMemory(memoryDir());
+  const bridge = { seq: 0, action: null, currentSessionId: '' };
+  const approval = { pending: null, cleanup: null, seq: 0, seen: 0 };
+  const island = new IslandService({
+    onClick: (kind) => {
+      if (kind === 'stop') { try { stopActiveTask(); } catch {} return; }
+      if (kind === 'settings' || kind === 'computer') { bridge.seq += 1; bridge.action = { id: bridge.seq, kind }; }
+    },
+    onApproval: (decision) => { try { resolveApproval(decision === 'allow' ? 'allow' : 'reject'); } catch {} },
+  });
+  const islandBus = { voiceSeq: -1, finalSeq: 0 };
+  const stt = { active: false, sending: false, lastError: '', key: '', keyReady: false, failedAt: 0, steps: [], sentFinalSeq: 0, lastText: '', lastAt: 0 };
+  /** Whether a Session currently has an active turn (voice input then steers it without interrupting). */
+  const sessionIsActive = (sessionId) => {
+    try {
+      const rows = activity.snapshot().sessions || [];
+      const row = rows.find((r) => r && r.id === sessionId);
+      return !!(row && isActiveState(row.state));
+    } catch { return false; }
+  };
+  /**
+   * Submit a prompt directly to a Session from the host process (works while the DSH window is in the background or closed).
+   * While a task is running, use Steer mode to insert the new instruction into the ongoing turn without interrupting it;
+   * otherwise queue it normally. Returns the mode that was used ('steer' | 'queue').
+   */
+  const sendPromptToSession = async (sessionId, text) => {
+    const sc = (ctx.get && ctx.get('sessionController')) ?? ctx.sessionController;
+    if (!sc || typeof sc.prompt !== 'function') throw new Error('sessionController 不可用');
+    const requestId = `skyline-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => { try { controller.abort(); } catch {} }, 10000);
+    timer.unref?.();
+    const mode = sessionIsActive(sessionId) ? 'steer' : 'queue';
+    try {
+      const res = await sc.prompt({ requestId, sessionId, mode, content: [{ type: 'text', text }] }, controller.signal);
+      if (res && res.accepted === false) throw new Error('prompt not accepted');
+      return mode;
+    } finally { clearTimeout(timer); }
+  };
+  /** Stop the currently running agent turn from the island's stop button. */
+  const stopActiveTask = async () => {
+    try {
+      const sc = (ctx.get && ctx.get('sessionController')) ?? ctx.sessionController;
+      if (!sc || typeof sc.cancel !== 'function') return;
+      const snap = activity.snapshot();
+      const rows = snap.sessions || [];
+      const activeRow = rows.find((r) => isActiveState(r.state));
+      const prefs = readPrefs(config);
+      const target = (activeRow && activeRow.id) || prefs.computerSessionId || bridge.currentSessionId || activity.lastActiveId || snap.activeSessionId;
+      if (!target) return;
+      await sc.cancel({ sessionId: target });
+      try { if (island.ready) island.update('final', '已停止当前任务'); } catch {}
+    } catch {}
+  };
+  const pushVoiceStep = (step) => {
+    try {
+      const text = String(step || '').trim();
+      if (!text) return;
+      const list = stt.steps || (stt.steps = []);
+      if (list[list.length - 1] !== text) list.push(text);
+      while (list.length > 3) list.shift();
+      if (island.ready) island.steps(list);
+    } catch {}
+  };
+  let wake;
+  wake = new WakeService({
+    onWake: (w) => {
+      if (island.ready) { islandBus.voiceSeq = -1; island.show(w.source, w.phrase); }
+      if (w && w.source !== 'test') { try { startCloudDictation(); } catch {} }
+    },
+    onChange: () => {
+      if (!island.ready) return;
+      try {
+        const v = wake.voice;
+        if (v.active) { if (v.seq !== islandBus.voiceSeq) { islandBus.voiceSeq = v.seq; island.update('listening', v.text); } }
+        else if (v.finalSeq > islandBus.finalSeq) { islandBus.finalSeq = v.finalSeq; islandBus.voiceSeq = -1; island.update('final', v.text); }
+      } catch {}
+    },
+  });
+  // Offline Vosk wake-word recognizer (bundled libvosk + small cn/en models); falls back to System.Speech when unavailable.
+  const recognizer = new LocalRecognizer({ device: readPrefs(config).micDevice, onWake: (text) => { try { if (!wake.disposed) wake.fire('voice', text); } catch {} } });
+  /** Finish the pending approval shown in the island (Space = allow once, G = reject). */
+  const resolveApproval = (decision) => {
+    const p = approval.pending;
+    if (!p) return;
+    approval.pending = null;
+    try { if (approval.cleanup) approval.cleanup(); } catch {}
+    approval.cleanup = null;
+    try {
+      if (island.ready) {
+        island.clearApproval();
+        island.update('final', (decision === 'allow' ? '已授权：' : '已拒绝：') + (p.toolName || '操作'));
+      }
+    } catch {}
+    pushVoiceStep(decision === 'allow' ? '已授权' : '已拒绝');
+    try { p.resolve(decision === 'allow' ? 'allowed-once' : 'rejected'); } catch {}
+  };
+  // Pending tool approvals: intercept the waterfall and answer from the desktop island (Space / G).
+  try {
+    ctx.on('approval/request', (req, next) => {
+      try {
+        approval.seen += 1;
+        // Only claim the request when the desktop island can actually show and answer it.
+        if (!island.ready || approval.pending) return next();
+        return new Promise((resolve) => {
+          const id = ++approval.seq;
+          const toolName = typeof req?.toolName === 'string' ? req.toolName : '';
+          const dr = req && req.displayReason ? (req.displayReason.zh || req.displayReason.en || Object.values(req.displayReason)[0]) : '';
+          const desc = String(dr || (req && req.reason) || ('允许执行 ' + (toolName || '该操作') + ' 吗？')).slice(0, 200);
+          approval.pending = { id, resolve, toolName };
+          try { island.showApproval(toolName || '操作', desc); } catch {}
+          const signal = req && req.signal;
+          const onAbort = () => {
+            if (!approval.pending || approval.pending.id !== id) return;
+            approval.pending = null;
+            try { if (approval.cleanup) approval.cleanup(); } catch {}
+            approval.cleanup = null;
+            try { island.clearApproval(); } catch {}
+            resolve('cancelled');
+          };
+          approval.cleanup = () => { try { signal && signal.removeEventListener('abort', onAbort); } catch {} };
+          if (signal) {
+            if (signal.aborted) onAbort();
+            else signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+      } catch { return next(); }
+    }, { prepend: true, global: true });
+  } catch (error) { warn(ctx, '注册授权监听失败', error); }
+  // Computer-use (CUA / Osmium) application-permission prompts arrive as approval-intent user questions.
+  try {
+    ctx.on('user-questions/request', (request, next) => {
+      try {
+        if (!island.ready || approval.pending) return next();
+        const questions = Array.isArray(request?.questions) ? request.questions : [];
+        const q = questions.find((item) => item && item.intent && item.intent.kind === 'approval');
+        if (!q) return next();
+        const intent = q.intent;
+        const disp = (obj) => obj ? String(obj.zh || obj.en || Object.values(obj)[0] || '') : '';
+        const subject = intent.subject && intent.subject.name ? String(intent.subject.name) : '';
+        const desc = String(disp(intent.display && intent.display.question) || q.question || '').slice(0, 180);
+        const detail = String(disp(intent.display && intent.display.detail) || q.detail || '').slice(0, 180);
+        const fullDesc = detail ? (desc + ' — ' + detail) : desc;
+        const approveLabel = typeof intent.approve === 'string' && intent.approve ? intent.approve : (Array.isArray(q.options) && q.options[0] ? q.options[0].label : 'Allow');
+        const rejectLabel = typeof intent.reject === 'string' && intent.reject ? intent.reject : (Array.isArray(q.options) && q.options[1] ? q.options[1].label : 'Deny');
+        return new Promise((resolve) => {
+          const id = ++approval.seq;
+          const answer = (outcome) => resolve({ answers: [{ id: q.id, selected: [outcome === 'allowed-once' ? approveLabel : rejectLabel] }] });
+          approval.pending = { id, toolName: subject || '应用操作', resolve: answer };
+          try { island.showApproval(subject || '应用操作', fullDesc); } catch {}
+          const signal = request && request.signal;
+          const onAbort = () => {
+            if (!approval.pending || approval.pending.id !== id) return;
+            approval.pending = null;
+            try { if (approval.cleanup) approval.cleanup(); } catch {}
+            approval.cleanup = null;
+            try { island.clearApproval(); } catch {}
+            answer('rejected');
+          };
+          approval.cleanup = () => { try { signal && signal.removeEventListener('abort', onAbort); } catch {} };
+          if (signal) {
+            if (signal.aborted) onAbort();
+            else signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+      } catch { return next(); }
+    }, { prepend: true, global: true });
+  } catch (error) { warn(ctx, '注册应用授权问题监听失败', error); }
+  const readCurrentPrefs = () => readPrefs(config);
+  const displayState = { key: '', label: '', displays: [], at: 0, polling: false, noticeUntil: 0, noticeText: '' };
+  const buildDisplay = (info) => {
+    const rows = Array.isArray(info && info.displays) ? info.displays : [];
+    const norm = rows.map((d) => ({
+      device: String(d && d.device || ''), primary: !!(d && d.primary),
+      x: Number(d && d.x) || 0, y: Number(d && d.y) || 0, width: Number(d && d.width) || 0, height: Number(d && d.height) || 0,
+    })).filter((d) => d.width > 0 && d.height > 0).sort((a, b) => (a.x - b.x) || (a.y - b.y) || a.device.localeCompare(b.device));
+    const primary = norm.find((d) => d.primary) || norm[0] || null;
+    const w = primary ? primary.width : Number(info && info.screenWidth) || 0;
+    const h = primary ? primary.height : Number(info && info.screenHeight) || 0;
+    const key = norm.length
+      ? norm.map((d) => `${d.primary ? 'P' : '-'}:${d.width}x${d.height}@${d.x},${d.y}:${d.device.replace(/^\\\\\.\\/, '')}`).join('|')
+      : `virtual:${w}x${h}`;
+    const devName = primary ? String(primary.device || '').replace(/^\\\\\.\\/, '') : '';
+    const label = `${w}×${h}${norm.length > 1 ? ` · ${norm.length} 屏` : ''}${devName ? ' · ' + devName : ''}`;
+    return { key, label, width: w, height: h, count: norm.length || 1, displays: norm };
+  };
+  const refreshDisplay = async (force = false) => {
+    if (displayState.polling) return displayState;
+    if (!force && Date.now() - displayState.at < 2500) return displayState;
+    displayState.polling = true;
+    try {
+      const info = await computer.call('info', {}, { timeoutMs: 4000 });
+      const next = buildDisplay(info);
+      if (next.key && next.key !== 'virtual:0x0' && next.key !== displayState.key) {
+        const had = Boolean(displayState.key);
+        displayState.key = next.key; displayState.label = next.label; displayState.displays = next.displays;
+        memory.setDisplay(next);
+        const prefs = readCurrentPrefs();
+        const avail = memory.availability();
+        if (prefs.memoryEnabled !== false && !avail.available) {
+          displayState.noticeUntil = Date.now() + 9000;
+          displayState.noticeText = avail.message || '当前显示器记忆不可用，是否另建一个？';
+        } else if (avail.available) displayState.noticeUntil = 0;
+      }
+      displayState.at = Date.now();
+    } catch {} finally { displayState.polling = false; }
+    return displayState;
+  };
+  const currentTaskText = () => {
+    try {
+      const prefs = readCurrentPrefs();
+      const rows = activity.snapshot().sessions || [];
+      const row = rows.find((r) => r.id === prefs.computerSessionId) || rows.find((r) => isActiveState(r.state)) || rows[0];
+      return row && row.request ? row.request : '';
+    } catch { return ''; }
+  };
+  /** Read the DeepSeek API key from DSH's credential store (fallback: environment). */
+  const resolveSttKey = async () => {
+    try { const own = readCurrentPrefs().sttApiKey; if (typeof own === 'string' && own.trim()) return own.trim(); } catch {}
+    let key = '';
+    try {
+      const credentials = ctx.get?.('credentials') ?? ctx.credentials;
+      if (credentials && typeof credentials.resolve === 'function') {
+        const hit = await credentials.resolve('DEEPSEEK_API_KEY');
+        if (hit && typeof hit.value === 'string') key = hit.value;
+      }
+    } catch {}
+    if (!key) key = process.env.DEEPSEEK_API_KEY || '';
+    return key.trim();
+  };
+  /** Dictation after a real wake: record with VAD, transcribe via DeepSeek, fall back to local recognition. */
+  const startCloudDictation = () => {
+    if (stt.active) return; // already listening / recognising
+    // Without the live Vosk stream, the System.Speech worker handles local dictation on its own.
+    if (!recognizer.running) return;
+    stt.active = true;
+    wake.cloudMode = false;
+    stt.steps = [];
+    pushVoiceStep('正在听你说');
+    wake.setListening('');
+    recognizer.onCapture = async (wav) => {
+      if (stt.sending) return;
+      stt.sending = true;
+      try {
+        if (!wav) { wake.cancelVoice(); return; }
+        pushVoiceStep('转写文字');
+        if (island.ready) { islandBus.voiceSeq = -1; island.update('listening', '正在识别…'); }
+        const prefs = readCurrentPrefs();
+        let text = '';
+        // Always prefer online transcription when enabled: a single transient failure only falls back for this utterance.
+        const cloudUsable = prefs.sttEnabled !== false && Boolean(stt.key);
+        if (cloudUsable) {
+          try { text = await transcribeWav(wav, prefs, stt.key); stt.lastError = ''; stt.failedAt = 0; }
+          catch (error) { stt.lastError = error?.message || String(error); stt.failedAt = Date.now(); }
+        }
+        if (!text) {
+          try { text = recognizer.transcribeWav(wav) || ''; } catch (error) { if (!stt.lastError) stt.lastError = error?.message || String(error); }
+        }
+        if (text) {
+          const normalized = text.trim().replace(/\s+/g, ' ');
+          const now = Date.now();
+          // Ignore an accidental repeat of the exact same utterance within 10 seconds.
+          const duplicate = stt.lastText === normalized && now - stt.lastAt < 10000;
+          let sent = false;
+          if (!duplicate) {
+            // Prefer a Session with an active turn so voice input is inserted into the ongoing task (Steer, no interruption).
+            // Otherwise fall back to the dedicated computer-control session, then the current/other recent Sessions.
+            const targets = [];
+            const addTarget = (sid) => { if (typeof sid === 'string' && sid.trim() && !targets.includes(sid.trim())) targets.push(sid.trim()); };
+            try {
+              const snapNow = activity.snapshot();
+              const activeRow = (snapNow.sessions || []).find((r) => r && isActiveState(r.state));
+              if (activeRow) addTarget(activeRow.id);
+            } catch {}
+            addTarget(prefs.computerSessionId);
+            addTarget(bridge.currentSessionId);
+            addTarget(activity.lastActiveId);
+            addTarget(activity.snapshot().activeSessionId);
+            let lastError = null;
+            let usedMode = 'queue';
+            for (const target of targets) {
+              try {
+                usedMode = await sendPromptToSession(target, text) || 'queue';
+                sent = true;
+                bridge.currentSessionId = target;
+                break;
+              } catch (error) { lastError = error; }
+            }
+            if (sent) {
+              stt.lastText = normalized;
+              stt.lastAt = now;
+              pushVoiceStep(usedMode === 'steer' ? '已插入当前任务' : '已发送到会话');
+            } else {
+              pushVoiceStep('发送失败');
+              if (lastError) stt.lastError = 'host send failed: ' + (lastError?.message || String(lastError));
+            }
+          } else {
+            sent = true;
+            pushVoiceStep('已发送到会话');
+          }
+          wake.finishVoice(text);
+          if (sent) stt.sentFinalSeq = wake.voice.finalSeq;
+        } else wake.cancelVoice();
+      } catch (error) {
+        stt.lastError = error?.message || String(error);
+        try { wake.cancelVoice(); } catch {}
+      } finally { stt.sending = false; stt.active = false; }
+    };
+    recognizer.startCapture();
+  };
+  const wakeInfo = () => {
+    const prefs = readCurrentPrefs();
+    return {
+      enabled: prefs.wakeEnabled !== false, voice: prefs.voiceWake !== false, hotkey: prefs.hotkey, island: island.ready, action: bridge.action,
+      stt: { enabled: prefs.sttEnabled !== false, active: stt.active, lastError: stt.lastError, keyReady: stt.keyReady, baseURL: prefs.sttBaseURL, model: prefs.sttModel, language: prefs.sttLanguage },
+      wakeEngine: prefs.wakeEngine,
+      offline: recognizer.info(),
+      hostSentFinal: stt.sentFinalSeq,
+      approval: { pending: approval.pending ? (approval.pending.toolName || '操作') : '', seen: approval.seen },
+      ...wake.info(),
+    };
+  };
+  let syncSkylineTools = () => {};
+  let lastAgentCapacityKey = '';
+  /** Align DSH's subagent pool capacity with Skyline's maxAgents (1..128) whenever multi-thread or Super mode is active. */
+  const syncSubagentCapacity = async (prefs) => {
+    try {
+      const mode = prefs?.reasoningMode === 'super' ? 'super' : prefs?.reasoningMode === 'multi' ? 'multi' : 'single';
+      if (mode === 'single') { lastAgentCapacityKey = ''; return; }
+      const desired = Math.max(1, Math.min(128, Math.round(Number(prefs.maxAgents) || 8)));
+      const key = `${mode}:${desired}`;
+      if (key === lastAgentCapacityKey) return;
+      const settings = (ctx.get && ctx.get('settings')) ?? ctx.settings;
+      if (!settings || typeof settings.describe !== 'function' || typeof settings.update !== 'function') return;
+      const row = (settings.describe({ redactSecrets: false }) || []).find((r) => r && r.ns === 'subagent');
+      const current = row && row.value ? Number(row.value.maxActiveSubagents) : NaN;
+      if (Number.isFinite(current) && current === desired) { lastAgentCapacityKey = key; return; }
+      await settings.update('subagent', { maxActiveSubagents: desired });
+      lastAgentCapacityKey = key;
+    } catch { lastAgentCapacityKey = ''; }
+  };
+  let lastStyleKey = '';
+  const reconcileWake = () => {
+    try {
+      const prefs = readCurrentPrefs();
+      try { syncSkylineTools(); } catch {}
+      try { syncSubagentCapacity(prefs).catch(() => {}); } catch {}
+      try { refreshDisplay(); } catch {}
+      if (island.ready) {
+        const styleKey = `${prefs.liquidGlass !== false ? 1 : 0}${prefs.islandSound !== false ? 1 : 0}|${prefs.glassTransparency}`;
+        if (styleKey !== lastStyleKey) {
+          lastStyleKey = styleKey;
+          try { island.configure(prefs.liquidGlass !== false, prefs.islandSound !== false, prefs.glassTransparency); } catch {}
+        }
+      } else lastStyleKey = '';
+      if (prefs.sttEnabled !== false) resolveSttKey().then((k) => { stt.key = k; stt.keyReady = !!k; }, () => {});
+      if (!island.disposed && !island.running) island.start();
+      let voskActive = false;
+      try {
+        recognizer.setDevice(prefs.micDevice);
+        const wantVosk = prefs.wakeEnabled !== false && prefs.voiceWake !== false && prefs.wakeEngine !== 'system' && recognizer.available && !recognizer.failed;
+        if (wantVosk && !recognizer.running) recognizer.start();
+        else if (!wantVosk && recognizer.running) recognizer.stop();
+        voskActive = recognizer.available && !recognizer.failed && recognizer.running;
+      } catch {}
+      if (!prefs.wakeEnabled) { if (wake.running || wake.config !== null) wake.stop(); return; }
+      // While Vosk owns the wake word and dictation, the System.Speech worker only keeps the global hotkey.
+      if (!wake.disposed) wake.start({ hotkey: prefs.hotkey, voice: prefs.voiceWake && !voskActive });
+    } catch {}
+  };
+  // Desktop-level WPF island (top-center of the whole screen) + mini progress pill.
+  const islandStartTimer = setTimeout(() => { try { island.start(); } catch {} }, 1100);
+  islandStartTimer.unref?.();
+  // Push the current agent activity to the system-level progress island below the main one.
+  let lastMiniSig = '';
+  const MINI_LABELS = { thinking: '思考中', streaming: '输出中', tools: '调用工具', waiting: '等待确认', compacting: '整理上下文', retrying: '重试中', completed: '已完成', error: '出错了', paused: '已停止' };
+  const MINI_ACTIVE = ['thinking', 'streaming', 'tools', 'waiting', 'compacting', 'retrying'];
+  const miniStateText = (row) => {
+    if (row.state === 'tools') {
+      const name = row.tool || '';
+      const label = TOOL_NAME_LABELS[name] || '调用工具';
+      return name ? `${label} · ${name}` : label;
+    }
+    return MINI_LABELS[row.state] || '处理中';
+  };
+  const miniDetailText = (row) => {
+    const raw = String(row.detail || row.toolDetail || '').trim();
+    if (raw) return clip(raw, 90);
+    if (row.state === 'thinking') return '正在思考下一步…';
+    if (row.state === 'streaming') return '正在输出回复…';
+    if (row.state === 'tools') return row.tool || '正在调用工具…';
+    if (row.state === 'waiting') return '等待你的确认';
+    if (row.state === 'retrying') return row.retry ? '正在重试 · ' + row.retry : '请求失败，正在重试…';
+    if (row.state === 'compacting') return '正在整理上下文…';
+    return '';
+  };
+  const miniTimer = setInterval(() => {
+    try {
+      if (!island.ready) return;
+      const snap = activity.snapshot();
+      const rows = snap.sessions || [];
+      const row = rows.find((r) => MINI_ACTIVE.includes(r.state)) || rows.find((r) => (r.state === 'completed' || r.state === 'error' || r.state === 'paused') && r.ended > 0 && Date.now() - r.ended < 6000);
+      if (!row) {
+        const prefs = readCurrentPrefs();
+        if (prefs.memoryEnabled !== false && displayState.noticeUntil > Date.now()) {
+          const text = displayState.noticeText || '当前显示器记忆不可用，是否另建一个？';
+          const sig = 'memory-notice|' + text;
+          if (sig !== lastMiniSig) {
+            lastMiniSig = sig;
+            island.mini('waiting', '记忆不可用', 'Memory', 0, text, '可在 设置 › 天际线 › 记忆 为当前显示器新建或切换', '');
+          }
+        } else if (lastMiniSig) { lastMiniSig = ''; island.miniHide(); }
+        return;
+      }
+      const stateLabel = miniStateText(row);
+      const detail = miniDetailText(row);
+      const title = row.title || '电脑操控';
+      const task = row.request ? '任务：' + clip(row.request, 64) : '';
+      const stepNo = Number(row.step || row.steps || 0);
+      const meta = [stepNo > 0 ? '第 ' + stepNo + ' 步' : '', row.model || ''].filter(Boolean).join(' · ');
+      const end = row.ended > 0 ? row.ended : Date.now();
+      const elapsed = row.started > 0 ? Math.max(0, end - row.started) : 0;
+      const tasks = Array.isArray(row.tasks) ? row.tasks.slice(-3) : [];
+      const sig = `${row.state}|${stateLabel}|${detail}|${task}|${meta}|${Math.floor(elapsed / 1000)}|${JSON.stringify(tasks)}`;
+      if (sig === lastMiniSig) return;
+      lastMiniSig = sig;
+      island.mini(row.state, stateLabel, title, elapsed, detail, task, meta, tasks);
+      pushVoiceStep(row.state === 'tools' && row.tool ? '调用工具 ' + row.tool : (MINI_LABELS[row.state] || '执行中'));
+    } catch {}
+  }, 350);
+  miniTimer.unref?.();
+  const wakeStartTimer = setTimeout(reconcileWake, 900);
+  wakeStartTimer.unref?.();
+  const wakeWatchTimer = setInterval(reconcileWake, 1500);
+  wakeWatchTimer.unref?.();
+  ctx.effect(() => () => {
+    clearTimeout(islandStartTimer); clearTimeout(wakeStartTimer); clearInterval(wakeWatchTimer); clearInterval(miniTimer);
+    try { wake.dispose(); } catch {}
+    try { recognizer.dispose(); } catch {}
+    try { island.dispose(); } catch {}
+    try { memory.flush(); } catch {}
+  }, 'dsh-skyline: wake & memory');
+
+  ctx.effect(() => () => { try { computer.dispose(); } catch {} }, 'dsh-skyline: computer driver');
+  // Pre-warm the PowerShell worker (startup + C# compile) so the first screenshot is instant.
+  const warmTimer = setTimeout(() => {
+    if (computer.disposed) return;
+    computer.call('info', {}, { timeoutMs: 30000 }).catch(() => {});
+  }, 500);
+  warmTimer.unref?.();
+  ctx.effect(() => () => clearTimeout(warmTimer), 'dsh-skyline: computer warm-up');
+  const detachActivity = attachActivity(ctx, activity, { onTurnBoundary: (type) => { if (type === 'turn/start') { try { memory.resetRoutine(); } catch {} } } });
+  ctx.effect(() => () => { try { detachActivity(); } catch {} }, 'dsh-skyline: activity listeners');
+  seedRunningAgents(ctx, activity);
+  // Catch agents that became ready slightly after this plugin was applied.
+  const seedTimer = setTimeout(() => seedRunningAgents(ctx, activity), 1500);
+  seedTimer.unref?.();
+  ctx.effect(() => () => clearTimeout(seedTimer), 'dsh-skyline: agent seed timer');
+
+  // Skyline reasoning / sub-agent policy: single-thread, multi-thread subagents, or Super lead + workers.
+  ctx.inject(['systemPrompt'], (child) => {
+    child.effect(() => {
+      const section = {
+        name: 'dsh-skyline:reasoning',
+        order: 3250,
+        text: () => buildReasoningSection(readCurrentPrefs()),
+        interpolate: false,
+        replacement: 'Skyline 思考与协作规则已更新（推理模式或应用层发生变化），请按最新规则执行。',
+        retirement: 'Skyline 思考与协作规则已停用。',
+      };
+      try {
+        if (typeof child.systemPrompt?.getSectionOrder === 'function') section.order = child.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') + 50;
+      } catch {}
+      try {
+        const dispose = child.systemPrompt.section(section);
+        return typeof dispose === 'function' ? dispose : () => {};
+      } catch (error) { warn(child, '注册 Skyline 思考规则失败', error); return () => {}; }
+    }, 'dsh-skyline: reasoning prompt');
+  });
+
+  // Computer-use tools: normal layer registers `skyline_computer`; Nexa layers load self-written external
+  // libraries as TOOL GROUPS — NexaLite: nexa_lite_screen / nexa_lite_action / nexa_lite_memory;
+  // NexaMax: nexa_max_screen / nexa_max_action / nexa_max_batch / nexa_max_memory.
+  // Only the active layer's tools are registered.
+  ctx.inject(['tools'], (child) => {
+    child.effect(() => {
+      let disposed = false;
+      let activeMode = '';
+      let disposeActive = null;
+      const disposeCurrent = () => {
+        try { if (disposeActive) disposeActive(); } catch {}
+        disposeActive = null;
+      };
+      const buildActive = (mode) => {
+        const base = { readPrefs: readCurrentPrefs, memory, getTask: currentTaskText };
+        if (mode === 'nexalite') return nexa_buildLiteTools(ctx, computer, base);
+        if (mode === 'nexamax') return nexa_buildMaxTools(ctx, computer, base);
+        return [createComputerTool(ctx, computer, base)];
+      };
+      const sync = () => {
+        if (disposed) return;
+        let mode = 'normal';
+        try {
+          const p = readCurrentPrefs();
+          mode = p.appMode === 'nexamax' ? 'nexamax' : p.appMode === 'nexalite' ? 'nexalite' : 'normal';
+        } catch {}
+        if (mode === activeMode && disposeActive) return;
+        disposeCurrent();
+        activeMode = mode;
+        const disposers = [];
+        try {
+          const tools = buildActive(mode);
+          for (const tool of tools) {
+            const dispose = child.tools.register(tool);
+            if (typeof dispose === 'function') disposers.push(dispose);
+          }
+          disposeActive = () => { for (const d of disposers.splice(0)) { try { d(); } catch {} } };
+        } catch (error) {
+          for (const d of disposers.splice(0)) { try { d(); } catch {} }
+          warn(ctx, `注册应用层工具失败（${mode}）`, error);
+          disposeActive = null;
+        }
+      };
+      syncSkylineTools = sync;
+      sync();
+      return () => {
+        disposed = true;
+        syncSkylineTools = () => {};
+        disposeCurrent();
+        activeMode = '';
+      };
+    }, 'dsh-skyline: computer-use tools');
+  });
+
+  // Overlay state and lane activation routes.
+  ctx.inject(['webServer'], (owner) => {
+    owner.effect(() => {
+      const disposers = [];
+      for (const route of createRoutes(ctx, activity, readCurrentPrefs, { memory, wake, wakeInfo, island, bridge, refreshDisplay })) {
+        try {
+          const dispose = owner.webServer.register(route);
+          if (typeof dispose === 'function') disposers.push(dispose);
+        } catch (error) {
+          warn(ctx, `注册路由 ${route.path} 失败`, error);
+        }
+      }
+      return () => {
+        for (const dispose of disposers.splice(0)) {
+          try { dispose(); } catch {}
+        }
+      };
+    }, 'dsh-skyline: http routes');
+  });
+}

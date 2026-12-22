@@ -1,0 +1,71 @@
+{
+  "name": "dsh-skyline",
+  "version": "1.0.0",
+  "description": "Skyline — liquid-glass desktop island, computer use, voice input and multi-agent tooling for DeepSeek Harness.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "src/host.js",
+  "exports": {
+    ".": "./src/host.js",
+    "./client": "./web/client.js",
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaobocm/skyline.git"
+  },
+  "homepage": "https://github.com/xiaobocm/skyline#readme",
+  "bugs": {
+    "url": "https://github.com/xiaobocm/skyline/issues"
+  },
+  "files": [
+    "src",
+    "web",
+    "nexa",
+    "language",
+    "vendor",
+    "models",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek",
+    "computer-use",
+    "nexa",
+    "desktop",
+    "subagent",
+    "i18n",
+    "overlay"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  },
+  "scripts": {
+    "build:locales": "node scripts/build-locales.mjs",
+    "check:locales": "node scripts/build-locales.mjs --check",
+    "build:release": "node scripts/build-release.mjs",
+    "test:agents": "node scripts/benchmark-agents.mjs",
+    "check": "node --check src/host.js && node --check src/computer.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node scripts/build-locales.mjs --check"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  }
+}

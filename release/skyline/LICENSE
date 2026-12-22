@@ -1,0 +1,104 @@
+Skyline Source-Available License 1.0
+
+Copyright (c) 2026 Sky Project Team (formed by members of the SinoFlare Core Team) and NexaCloud.
+All rights reserved.
+
+This License governs the Skyline software, including its source code, object code,
+documentation, language packs, release packages and other associated files (the
+"Software"). By downloading, installing, copying, modifying, or using the Software,
+you agree to be bound by this License. If you do not agree, you must not use the
+Software.
+
+This is a source-available license. It is NOT an OSI-approved open-source license,
+because commercial use and redistribution are restricted as described below.
+
+1. PERMITTED USE
+
+Subject to your strict compliance with this License, the copyright holders grant you a
+worldwide, royalty-free, non-exclusive, non-transferable, revocable license to:
+
+  (a) view, download, install and use the Software for personal, educational,
+      research, evaluation and other non-commercial purposes;
+  (b) modify the Software for your own non-commercial use, provided that every
+      modified copy remains subject to this License and keeps all copyright,
+      attribution and license notices intact.
+
+No other rights are granted, whether by implication, estoppel or otherwise.
+
+2. RESTRICTIONS
+
+Without the prior written authorization of the copyright holders, you may NOT:
+
+  (a) COMMERCIAL USE. Use the Software, in whole or in part, for any commercial
+      purpose. This includes, without limitation: selling, reselling, licensing,
+      renting or leasing the Software; offering it as a paid product or paid
+      service; bundling it with a commercial product; using it to provide paid
+      services or consulting; internal business production use; or any use
+      primarily intended for commercial advantage or monetary compensation.
+
+  (b) DISTRIBUTION AND STORE LISTING. Sell, resell, sublicense, publish, distribute,
+      share, upload, mirror, or otherwise make the Software or any modified or
+      derivative version available to any third party, whether for a fee or free of
+      charge. Without limitation, you may NOT list, publish, submit or distribute
+      the Software (or any derivative of it) on or through any store, app store,
+      plugin marketplace, package registry, software distribution site, download
+      portal or other distribution platform without prior written authorization.
+
+  (c) NOTICES. Remove, alter, obscure or bypass any copyright notice, attribution,
+      license notice, author credit or version identification in the Software.
+
+  (d) MISREPRESENTATION. Use the names "Skyline", "Sky Project Team", "SinoFlare" or
+      "NexaCloud", or their logos, in a way that suggests endorsement, sponsorship or
+      affiliation without prior written authorization, except for factual attribution
+      as required by this License.
+
+3. AUTHORIZATION AND DUAL LICENSING
+
+Commercial use, redistribution, store or marketplace listing, and any other use that
+would otherwise violate Section 2 require prior written authorization from the Sky
+Project Team. Authorization requests may be sent to support@sinoflare.com. Any
+authorization is valid only if given in writing by an authorized representative, and
+separate commercial license terms may apply.
+
+4. THIRD-PARTY COMPONENTS
+
+The Software may include or depend on third-party components that are provided under
+their own licenses (see THIRD-PARTY-NOTICES.md and the notices in the source files).
+Those components remain governed by their respective licenses, and nothing in this
+License limits your rights under, or grants rights inconsistent with, those licenses.
+
+5. TERMINATION
+
+This License and the rights granted under it terminate automatically if you breach any
+of its terms. Upon termination you must immediately stop using the Software and
+destroy all copies of the Software in your possession or control. Sections 2, 3, 4, 6
+and 7 survive termination.
+
+6. NO WARRANTY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. THE COPYRIGHT HOLDERS DO NOT WARRANT
+THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE, SECURE OR FREE FROM HARMFUL
+COMPONENTS. YOU BEAR ALL RISK ARISING FROM YOUR USE OF THE SOFTWARE.
+
+7. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE COPYRIGHT
+HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; BUSINESS INTERRUPTION; OR LOSS OF
+GOODWILL), HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, TORT (INCLUDING NEGLIGENCE) OR OTHERWISE, ARISING OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE. WHERE LIABILITY CANNOT BE EXCLUDED, THE COPYRIGHT
+HOLDERS' TOTAL AGGREGATE LIABILITY SHALL NOT EXCEED THE AMOUNT YOU PAID FOR THE
+SOFTWARE (WHICH IS ZERO FOR THE FREE LICENSE).
+
+8. GENERAL
+
+If any provision of this License is held unenforceable, that provision shall be
+reformed to the minimum extent necessary or severed, and the remaining provisions
+remain in full force and effect. Failure to enforce any provision is not a waiver.
+This License is the entire agreement concerning the Software's licensing, superseding
+any prior statements about it. The Software is licensed, not sold.

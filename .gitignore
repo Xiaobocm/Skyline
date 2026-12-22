@@ -1,0 +1,18 @@
+# dependencies
+node_modules/
+
+# local DSH runtime data (profiles, sessions, credentials, storages)
+.dsh-home/
+
+# large local-only voice assets (Vosk runtime + models)
+vendor/
+models/
+
+# build / test artifacts
+*.log
+*.tmp
+*.png.tmp
+coverage/
+dist/
+.DS_Store
+Thumbs.db

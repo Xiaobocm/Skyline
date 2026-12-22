@@ -1,0 +1,253 @@
+# Skyline Developer Guide
+
+This document is for contributors who maintain the `dsh-skyline` plugin for DeepSeek Harness (DSH). It covers the plugin architecture, runtime contracts, data locations, testing and release steps.
+
+- [Repository layout](#repository-layout)
+- [Architecture](#architecture)
+- [Host plugin (`src/`)](#host-plugin-src)
+- [Client plugin (`web/`)](#client-plugin-web)
+- [External-library tool groups (`nexa/`)](#external-library-tool-groups-nexa)
+- [Preferences and configuration](#preferences-and-configuration)
+- [Reasoning modes and agent capacity](#reasoning-modes-and-agent-capacity)
+- [Voice input and steering](#voice-input-and-steering)
+- [Language packs and i18n](#language-packs-and-i18n)
+- [HTTP routes](#http-routes)
+- [Release process](#release-process)
+- [Testing and quality checks](#testing-and-quality-checks)
+- [Security and repository hygiene](#security-and-repository-hygiene)
+- [Maintainer notes](#maintainer-notes)
+
+## Repository layout
+
+```text
+skyline/
+├─ src/
+│  ├─ host.js            DSH host plugin: config, routes, tools, prompt, wake/STT, island control
+│  ├─ computer.js        Node-side desktop driver client (resident PowerShell worker)
+│  ├─ worker.ps1         Resident STA PowerShell desktop automation worker
+│  ├─ island.ps1         Liquid-glass WPF desktop island
+│  ├─ island.js          Node-side island launcher
+│  ├─ GlassyEffect.ps    Compiled liquid-glass WPF pixel shader
+│  ├─ wake.ps1 / wake.js           Wake-word worker and launcher
+│  ├─ mic.ps1 / record.ps1         Microphone capture helpers
+│  └─ recognizer.js      Vosk / System.Speech wake recognizer bridge
+├─ web/client.js         DSH client plugin (settings section, island bridge, i18n dictionaries)
+├─ nexa/
+│  ├─ nexa_core.js       Shared executable computer-use runtime (classic + Nexa tool builders)
+│  ├─ nexa_lite.js       NexaLite external-library tool group
+│  └─ nexa_max.js        NexaMax external-library tool group
+├─ language/             Language packs: en.json, zh.json, index.json + downloadable packs
+├─ scripts/
+│  ├─ build-locales.mjs  Embeds en/zh dictionaries into web/client.js; validates all packs
+│  ├─ build-release.mjs  Builds release/ (plugin body, prompt, language packs)
+│  └─ benchmark-agents.mjs  Deterministic agent-pool scaling benchmark
+├─ docs/                 This guide and translated READMEs
+├─ dev_log/              Development logs and test reports
+├─ update_log/           Release notes (one file per release)
+├─ release/              Generated installable package (committed)
+├─ assets/               Brand assets (placeholder)
+├─ package.json          DSH plugin manifest
+├─ cordis.patch.yml      DSH bundle patch
+├─ LICENSE               Skyline Source-Available License 1.0
+└─ THIRD-PARTY-NOTICES.md
+```
+
+## Architecture
+
+Skyline is a standard DSH plugin with two halves:
+
+1. **Host plugin** (`src/host.js`, ESM, loaded by DSH) — declares the plugin schema and volatile settings, registers tools and prompt sections, watches DSH sessions, exposes local HTTP routes, runs the desktop island and voice pipeline.
+2. **Client plugin** (`web/client.js`, web platform, injected into DSH's web UI) — registers the Skyline settings section in `settings.section`, loads external language packs, and renders the headless island bridge that forwards island clicks and focus requests to DSH sessions.
+
+The generated client is **not bundled**; DSH serves `web/client.js` directly. The `dsh.client` manifest declares the required client services:
+
+```json
+"client": {
+  "platform": "web",
+  "inject": [
+    "@deepseek-ai/dsh-client-locale",
+    "@deepseek-ai/dsh-client-ui-settings",
+    "@deepseek-ai/dsh-client-ui-slots"
+  ]
+}
+```
+
+`engines.dsh` is pinned to `0.3.0-rc.4`. Upgrading DSH requires re-verifying the host services used here (`settings`, `sessionController`, `configForms`, locale, slots, tools, prompt sections).
+
+## Host plugin (`src/`)
+
+- **`Config` schema** — declared with the DSH schema builder. Settings intended to be editable live are `.volatile()`.
+- **`DEFAULT_PREFS` / `readPrefs` / `readCurrentPrefs`** — normalise persisted values and fill defaults. `maxAgents` is clamped to `1..128` and defaults to `8`.
+- **Reasoning prompt** — a dynamic prompt section is rebuilt when preferences change and injected only into Skyline-enabled Sessions.
+- **Tool registration controller** — `syncSkylineTools()` registers only the tools of the active application layer (`skyline_computer`, `nexa_lite_*` or `nexa_max_*`). It is called from `reconcileWake` and on config changes.
+- **Session activity bridge** — polls DSH session state to identify active turns (`thinking`, `streaming`, `tools`, `waiting`, `compacting`, `retrying`) and the most recent session.
+- **Voice pipeline** — wake → record → transcribe (DeepSeek speech-to-text with local fallback) → `sendPromptToSession`. See [Voice input and steering](#voice-input-and-steering).
+- **Island lifecycle** — `island.configure(...)` and start/stop are driven by preferences and run inside `reconcileWake`.
+- **HTTP routes** — `ctx.web.register` style route registration returns `{ kind: 'exact' | 'prefix', path, handler }` entries; see [HTTP routes](#http-routes).
+
+Startup/cleanup also removes legacy Nexa *skills* from `<DSH_HOME>/skills/` so older installations do not keep duplicate tool definitions.
+
+### Legacy skill cleanup
+
+`nexa_*` definitions were previously exposed as DSH skills. They are now pure external-library tool groups. On startup the host deletes known legacy skill folders under `<DSH_HOME>/skills/` if present. Do not reintroduce a `skills/` directory in the package `files` list.
+
+## Client plugin (`web/`)
+
+`web/client.js` is a UMD-style module exporting `apply(ctx)` and the `NS` constant.
+
+- **Settings section** — registered via `ctx.configForms.whileServed(...)` and `ctx.slots.register({ name: 'settings.section', ... })`. The form binding comes from `ctx.configForms.get('dsh-skyline')`; `form.set(key, value)` / `form.unset(key)` persist changes through the DSH profile patch.
+- **Compact layout** — primary cards (Thinking logic, Application layer, Island & sound, Wake Skyline) stay visible. Memory, Observation mode, Model channels and Desktop control are rendered as `<details class="sky-card sky-fold">` and collapsed by default.
+- **Footer** — credits, GitHub button, Check for updates, version (`APP_VERSION = "1.0.0.0"`), build date (`BUILD_DATE = "2026-12-22"`) and support email.
+- **Language pack manager** — reads `/skyline/api/language-packs`, downloads via `/skyline/api/language-packs/install`, then calls `window.__skylineReloadLocales()` (registered by the language-pack effect) to register newly downloaded packs with DSH's locale service without reloading the app.
+- **Embedded dictionaries** — `zh` and `en` dictionaries are generated by `scripts/build-locales.mjs` between the `/* @skyline-locales:start ... */` and `/* @skyline-locales:end */` markers. **Never hand-edit the generated block**; edit `language/zh.json` and `language/en.json`, then run `npm run build:locales`.
+
+If you add a setting, add it to `Config` (host), the translation keys in `language/*.json`, rebuild the embedded dictionaries, and sync the profile copy of the plugin when testing locally.
+
+## External-library tool groups (`nexa/`)
+
+`nexa/nexa_core.js` contains the shared computer-use execution engine. It exports builders used by the layer wrappers:
+
+| File | UI label | Registered tools |
+|---|---|---|
+| `src/host.js` + `nexa/nexa_core.js` (`createComputerTool`) | 普通 (Normal) | `skyline_computer` |
+| `nexa/nexa_lite.js` | NexaLite | `nexa_lite_screen`, `nexa_lite_action`, `nexa_lite_memory` |
+| `nexa/nexa_max.js` | NexaMax | `nexa_max_screen`, `nexa_max_action`, `nexa_max_batch`, `nexa_max_memory` |
+
+Design rules:
+
+- Every exported symbol, tool name and file in `nexa/` uses the `nexa_` prefix.
+- The active layer is the only layer registered; switching the Application layer triggers `syncSkylineTools()`.
+- `observe` supports diff mode by default and a `force` option; `batch` executes an ordered list of actions with a single result summary.
+- NexaLite favours speed (JPEG screenshots, reduced input delays); NexaMax favours quality (high-resolution frames, observe diffing, batch actions, extra memory records).
+- Computer use must run on a Windows desktop with a real interactive session; the driver starts a resident PowerShell STA worker on first use and reuses it over JSON lines.
+
+## Preferences and configuration
+
+| Key | Default | Notes |
+|---|---|---|
+| `thinkingLevel` | `short` | `short` / `long` / `max` reasoning effort. |
+| `reasoningMode` | `single` | `single` / `multi` / `super`. |
+| `maxAgents` | `8` | Multi-thread / Super concurrent subagents, `1..128`. |
+| `appMode` | `nexalite` | `normal` / `nexalite` / `nexamax`. |
+| `liquidGlass`, `glassTransparency`, `islandSound` | `true`, `60`, `true` | Island appearance. |
+| `captureMode` | `screenshot` | `screenshot` / `watch`. |
+| `watchSeconds`, `watchIntervalMs` | `5`, `300` | `watch` defaults. |
+| `wakeEnabled`, `voiceWake`, `hotkey`, `wakeEngine`, `micDevice` | `true`, `true`, `Ctrl+Alt+Space`, `auto`, `""` | Wake behaviour. |
+| `sttEnabled`, `sttBaseURL`, `sttModel`, `sttApiKey`, `sttLanguage` | `true`, DeepSeek API base, `""`, `""`, `zh` | Speech-to-text. |
+| `memoryEnabled` | `true` | Memory v3. |
+| `autoPinComputerSessions` | `true` | Auto-pin sessions using desktop tools. |
+
+Runtime data is stored under `<DSH_HOME>/storages/skyline/` (memory files, downloaded language packs in `languages/`). Never commit `<DSH_HOME>`.
+
+## Reasoning modes and agent capacity
+
+1. `maxAgents` is validated by the host schema (`z.number().min(1).max(128).step(1).default(8)`) and by `readPrefs` (`num(value, 1, 128, 8)`).
+2. In `multi` and `super` modes the dynamic prompt includes the exact budget: at most `maxAgents` subagents may run concurrently, and larger jobs must be started in waves.
+3. `syncSubagentCapacity(prefs)` (host) reads `settings.describe({ redactSecrets: false })`, finds the row with `ns === 'subagent'`, and calls `settings.update('subagent', { maxActiveSubagents: desired })` when the capacity differs. DSH persists this in the profile's `cordis.patch.yml`; failures are ignored gracefully.
+4. The client shows the **Max threads** number input only in Multi-thread or Super mode. It commits on blur/Enter and clamps to `1..128`.
+
+Benchmark: `npm run test:agents` runs `scripts/benchmark-agents.mjs`, which executes 64 deterministic SHA-256 task chains × 3 repeats with 1, 8 and 64 workers, verifies every digest, reports wall time / peak concurrency / config clamp checks, and is honest about being a CPU worker-pool benchmark rather than an LLM benchmark.
+
+## Voice input and steering
+
+- `sessionIsActive(sessionId)` checks the session activity snapshot for an active state.
+- `sendPromptToSession(sessionId, text)` calls DSH `sessionController.prompt({ requestId, sessionId, mode, content: [{ type: 'text', text }] }, signal)` where `mode` is `'steer'` when the session is active, otherwise `'queue'`. It returns the mode used.
+- Dictation target order:
+  1. the Session with an active turn (steer into the running task),
+  2. the dedicated computer-control Session (`computerSessionId`),
+  3. the bridge's current Session,
+  4. the last active Session,
+  5. the snapshot's active Session.
+- Voice status text is `已插入当前任务` after a steer submission and `已发送到会话` after a queued submission.
+
+When changing the DSH `sessionController.prompt` contract after a DSH upgrade, re-check the `mode` values and `accepted` semantics.
+
+## Language packs and i18n
+
+- `language/zh.json` and `language/en.json` are the **default** packs: the host reads them directly and the script embeds them into `web/client.js`.
+- `language/index.json` is the public catalogue fetched by the host from GitHub:
+
+  `https://raw.githubusercontent.com/xiaobocm/skyline/main/language/index.json`
+
+- Additional packs are served from `language/<id>.json` or from downloaded packs in `<DSH_HOME>/storages/skyline/languages/` (downloaded packs take precedence and are marked `downloaded: true`).
+- Pack ids must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$`. `en` and `zh` cannot be downloaded (they are built in).
+- External packs may be partial; missing keys fall back to English (`fallback: "en"`).
+- Adding a language: create `language/<id>.json`, add it to `language/index.json`, run `npm run build:locales` (validates every pack and regenerates the embedded block), then `npm run build:release`.
+- The default README language is English; translated READMEs live under `docs/readme/`.
+
+## HTTP routes
+
+| Route | Method | Purpose |
+|---|---|---|
+| `/skyline/api/state` | GET/POST | Live Skyline state, version, build date, repository and preferences. |
+| `/skyline/api/activate` | POST | Focus/activate a DSH session. |
+| `/skyline/api/memory` | GET/POST | Memory v3 operations. |
+| `/skyline/api/wake` | GET/POST | Wake/voice status and wake test. |
+| `/skyline/api/mics` | GET | Enumerate capture devices. |
+| `/skyline/api/language-packs` | GET | Remote catalogue from GitHub with local fallback. |
+| `/skyline/api/language-packs/install` | POST `{ id }` | Download one pack from GitHub and store it locally. |
+| `/skyline/api/update-check` | GET | Compare the current version with the latest GitHub release. |
+| `/skyline/locales` | GET | List locally available language packs. |
+| `/skyline/locales/<id>` | GET | Return one pack (`id`, `label`, `fallback`, `dictionary`). |
+
+Downloaded language packs are validated for JSON shape (`dictionary` must be an object) before being written to disk.
+
+## Release process
+
+`npm run build:release` runs `scripts/build-release.mjs` and regenerates:
+
+```text
+release/
+├─ skyline/          DSH-installable plugin body (src, web, nexa, language, manifest, docs)
+├─ PROMPT.md         AI install prompt
+└─ language/         language/*.json + index.json (Skyline-adapted packs, one file per language)
+```
+
+The release plugin body excludes local-only `vendor/`, `models/`, `node_modules/`, `.dsh-home/` and dev-only folders (`release/`, `docs/`, `dev_log/`, `update_log/`, `scripts/`). It keeps `src/`, `web/`, `nexa/`, `language/`, `cordis.patch.yml`, `package.json`, `README.md`, `LICENSE` and `THIRD-PARTY-NOTICES.md`.
+
+Release checklist:
+
+1. Update `package.json` version (semver) and the displayed version/build date constants in `src/host.js` and `web/client.js`.
+2. Update `language/*.json` for any new strings and run `npm run build:locales`.
+3. Run `npm run check` and `npm run test:agents`.
+4. Write `update_log/<version>_<date>_<build>.md` and a `dev_log/` entry if needed.
+5. Run `npm run build:release`.
+6. Scrub secrets and local paths, commit, tag if applicable, and push to `github.com/xiaobocm/skyline`.
+
+Version format shown in the UI is `1.0.0.0` (four parts); the npm/package version is `1.0.0`. The update-log naming convention is `1_0_0_0_1222_1` (version parts + date + build number).
+
+When testing locally against a DSH profile, remember that the active profile holds its own copy/hardlink of the plugin under `<DSH_HOME>/profiles/<name>/node_modules/dsh-skyline/`. Re-copy `language/`, `nexa/`, `src/`, `web/` (and remove the stale `locales/` folder if it exists) before restarting DSH.
+
+## Testing and quality checks
+
+```powershell
+npm run check         # node --check on every JS entry + locale consistency
+npm run test:agents   # agent-pool benchmark, prints table or --json
+```
+
+Manual verification checklist (browser + DSH):
+
+- Settings → Skyline loads without console errors; footer shows `1.0.0.0`, build date, credits, GitHub and Check for updates.
+- Switching to Multi-thread / Super shows **Max threads**; setting `16` persists `maxAgents` and updates `subagent.maxActiveSubagents` in the profile patch.
+- Language packs list renders from local fallback when offline; downloaded pack registers in DSH and appears in DSH language settings.
+- Active task + voice input uses Steer and does not interrupt the current turn.
+- Application layer switching registers only the matching tool names (`skyline_computer` / `nexa_lite_*` / `nexa_max_*`).
+
+## Security and repository hygiene
+
+- Never commit `<DSH_HOME>` (it contains credentials, sessions, profile patches). Keep `.dsh-home/`, `node_modules/`, `vendor/`, `models/` in `.gitignore`.
+- Never put tokens, API keys, local user profile paths, test-machine names or DSH login URLs in docs, release files or commit messages. Use placeholders such as `<profile-name>` and `<DSH_HOME>`.
+- `release/` must be generated from tracked sources only and must not include user data.
+- Report security issues privately to [support@sinoflare.com](mailto:support@sinoflare.com).
+
+PowerShell compatibility notes:
+
+- `src/*.ps1` files must stay ASCII-only for Windows PowerShell 5.1.
+- Embedded C# blocks must avoid modern C# syntax unsupported by the .NET Framework compiler used by PowerShell 5.1.
+- `src/GlassyEffect.ps` is a compiled shader and must be copied along with `src/` when syncing a profile.
+
+## Maintainer notes
+
+Skyline `1.0.0.0` is the first public release and is still young. The development team currently consists of **Xiaobocm** only, supported by the Sky Project Team and NexaCloud contributors. Contributions, issue reports, translations and maintenance help are welcome — see [dev_log/2026-12-22.md](../dev_log/2026-12-22.md) and contact [support@sinoflare.com](mailto:support@sinoflare.com).
+
+For commercial licensing, redistribution, store/marketplace listing or other authorization requests, contact [support@sinoflare.com](mailto:support@sinoflare.com).
