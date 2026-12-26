@@ -20,7 +20,7 @@
     "sec.providers": "Model providers",
     "sec.providersHint": "Configure the built-in official DeepSeek route and custom OpenAI / Anthropic / Gemini compatible endpoints here. Keys are stored in the local credential store and only shown masked.",
     "sec.computer": "Desktop control",
-    "sec.computerDesc": "Uses skyline_computer, nexa_lite_* or nexa_max_* depending on the application layer.",
+    "sec.computerDesc": "Shell and visual-only modes use different desktop tools.",
     "sec.computerHow": "",
     "sec.computerTip": "Windows desktop session only.",
     "lane.fast": "Fast",
@@ -217,8 +217,8 @@
     "reason.singleHint": "One agent does everything; no subagents, lowest token cost.",
     "reason.multiHint": "Parallel subagents handle independent subtasks, then merge results; only the lead uses the desktop.",
     "reason.superHint": "Lead agent splits work, directs multiple subagents, verifies and synthesizes; only the lead uses the desktop.",
-    "sec.app": "Application layer",
-    "sec.appHint": "Choose the desktop tool: built-in tool or a self-written external-library tool group.",
+    "sec.app": "Computer control mode",
+    "sec.appHint": "Choose Shell tools or visual-only coordinate control.",
     "app.normal": "Normal",
     "app.nexalite": "NexaLite",
     "app.applied": "Application layer set to",
@@ -371,6 +371,16 @@
     "footer.updateFailed": "Update check failed: ",
     "footer.buildDate": "Build date",
     "footer.version": "Version",
-    "footer.support": "Support: support@sinoflare.com"
+    "footer.support": "Support: support@sinoflare.com",
+    "language.switcher": "Skyline language",
+    "computer.shell": "Shell workflow",
+    "computer.visual": "Visual-only control",
+    "computer.shellHint": "Use DSH command tools when available, and control the desktop when needed.",
+    "computer.visualHint": "Use screenshots and mouse/keyboard coordinates only; do not use a command line.",
+    "mem.openFolder": "Open memory folder",
+    "mem.chooseFolder": "Change folder",
+    "mem.defaultFolder": "Use default folder",
+    "mem.folderPrompt": "Enter the full path to the memory folder",
+    "mem.folderChanged": "Memory folder changed. Existing files were not moved."
   }
 }

@@ -6,7 +6,8 @@
  *   release/skyline/             DSH-installable plugin body (no local assets, no dev folders)
  *   release/PROMPT.md            AI installation prompt (from docs/INSTALL_PROMPT.md)
  *   release/RELEASE_NOTES.md     English release notes (from docs/RELEASE_NOTES.md)
- *   release/language/            Skyline-adapted language packs + index.json
+ *   release/language/            Built-in English/Simplified Chinese packs + index.json
+ *   release/language-packs/      Optional downloadable language packs + catalogue
  *
  * Run from anywhere: node scripts/build-release.mjs
  */
@@ -19,8 +20,9 @@ const RELEASE = join(ROOT, 'release');
 const BODY = join(RELEASE, 'skyline');
 const LANG_SRC = join(ROOT, 'language');
 const LANG_DST = join(RELEASE, 'language');
+const EXTRA_LANG_SRC = join(ROOT, 'language-packs');
 
-const BODY_FILES = ['cordis.patch.yml', 'package.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md'];
+const BODY_FILES = ['cordis.patch.yml', 'package.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'RELEASE_NOTES.md'];
 const BODY_DIRS = ['src', 'web', 'nexa', 'language'];
 
 function fail(message) {
@@ -58,6 +60,7 @@ function main() {
   if (!existsSync(join(ROOT, 'LICENSE'))) fail('LICENSE is missing');
   if (!existsSync(join(LANG_SRC, 'index.json'))) fail('language/index.json is missing');
   if (!existsSync(join(LANG_SRC, 'en.json')) || !existsSync(join(LANG_SRC, 'zh.json'))) fail('language/en.json and language/zh.json are required');
+  if (!existsSync(join(EXTRA_LANG_SRC, 'index.json'))) fail('language-packs/index.json is missing');
   if (!existsSync(join(ROOT, 'docs', 'INSTALL_PROMPT.md'))) fail('docs/INSTALL_PROMPT.md is missing (source for release/PROMPT.md)');
   if (!existsSync(join(ROOT, 'docs', 'RELEASE_NOTES.md'))) fail('docs/RELEASE_NOTES.md is missing (source for release/RELEASE_NOTES.md)');
 
@@ -68,6 +71,7 @@ function main() {
   // 3. Plugin body.
   mkdirSync(BODY, { recursive: true });
   for (const file of BODY_FILES) {
+    if (file === 'RELEASE_NOTES.md') continue;
     cpSync(join(ROOT, file), join(BODY, file));
   }
   for (const dir of BODY_DIRS) {
@@ -81,9 +85,26 @@ function main() {
   let langCount = 0;
   for (const name of readdirSync(LANG_SRC)) {
     if (!name.toLowerCase().endsWith('.json')) continue;
+    if (!['en.json', 'zh.json', 'index.json'].includes(name)) continue;
     cpSync(join(LANG_SRC, name), join(LANG_DST, name));
     if (name !== 'index.json') langCount++;
   }
+
+  const extraDst = join(RELEASE, 'language-packs');
+  rmSync(extraDst, { recursive: true, force: true });
+  mkdirSync(extraDst, { recursive: true });
+  cpSync(join(EXTRA_LANG_SRC, 'index.json'), join(extraDst, 'index.json'));
+  for (const name of readdirSync(EXTRA_LANG_SRC)) {
+    if (name === 'index.json' || !name.toLowerCase().endsWith('.json')) continue;
+    cpSync(join(EXTRA_LANG_SRC, name), join(extraDst, name));
+  }
+
+  const updateLogDir = join(RELEASE, 'update_log');
+  rmSync(updateLogDir, { recursive: true, force: true });
+  mkdirSync(updateLogDir, { recursive: true });
+  const updateLogSource = join(ROOT, 'update_log', '1_1_0_0_1224_1.md');
+  if (!existsSync(updateLogSource)) fail('update_log/1_1_0_0_1224_1.md is missing');
+  cpSync(updateLogSource, join(updateLogDir, '1_1_0_0_1224_1.md'));
 
   // 5. Install prompt and English release notes (also shipped inside the plugin body).
   const prompt = readFileSync(join(ROOT, 'docs', 'INSTALL_PROMPT.md'), 'utf8').trim() + '\n';
@@ -98,11 +119,13 @@ function main() {
   if (forbidden.length) fail(`forbidden files in release body: ${forbidden.map((f) => f.path).join(', ')}`);
 
   const total = bodyFiles.reduce((n, f) => n + f.size, 0);
-  console.log(`[release] version ${pkg.version} (${pkg.license})`);
+  console.log(`[release] version ${pkg.version} / UI ${readFileSync(join(ROOT, 'src', 'host.js'), 'utf8').match(/SKYLINE_VERSION\s*=\s*'([^']+)'/)?.[1] || 'unknown'} (${pkg.license})`);
   console.log(`[release] release/skyline: ${bodyFiles.length} files, ${(total / 1024).toFixed(1)} KiB`);
   console.log(`[release] release/language: ${langCount} packs + index.json`);
+  console.log(`[release] release/language-packs: optional catalogue and ${Math.max(0, readdirSync(EXTRA_LANG_SRC).filter((name) => name.endsWith('.json') && name !== 'index.json').length)} optional packs`);
   console.log('[release] release/PROMPT.md: written');
   console.log('[release] release/RELEASE_NOTES.md: written (also inside release/skyline)');
+  console.log('[release] release/update_log/1_1_0_0_1224_1.md: written');
   console.log('[release] next: npm run build:zips  -> release/Skyline-<version>*.zip');
 }
 

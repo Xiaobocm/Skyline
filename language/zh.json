@@ -20,7 +20,7 @@
     "sec.providers": "模型提供方",
     "sec.providersHint": "内置的官方 DeepSeek 与自定义的 OpenAI / Anthropic / Gemini 兼容端点都在这里配置。密钥只保存在本机凭据库，界面只显示掩码。",
     "sec.computer": "桌面操控",
-    "sec.computerDesc": "按应用层使用 skyline_computer、nexa_lite_* 或 nexa_max_*。",
+    "sec.computerDesc": "Shell 和纯视觉模式使用不同的桌面工具。",
     "sec.computerHow": "",
     "sec.computerTip": "仅支持 Windows 桌面会话。",
     "lane.fast": "快答",
@@ -217,8 +217,8 @@
     "reason.singleHint": "当前智能体独立完成，不调用子智能体，最省 token。",
     "reason.multiHint": "独立子任务并行交给多个子智能体，最后汇总；桌面仅主智能体操作。",
     "reason.superHint": "主智能体拆分并指导多个子智能体，交叉校验后汇总；桌面仅主智能体操作。",
-    "sec.app": "应用层",
-    "sec.appHint": "选择桌面操控方式：内置工具或自写外部库工具组。",
+    "sec.app": "电脑操控方式",
+    "sec.appHint": "选择使用 Shell 工具还是纯视觉坐标操作。",
     "app.normal": "普通",
     "app.nexalite": "NexaLite",
     "app.applied": "应用层已切换为",
@@ -371,6 +371,16 @@
     "footer.updateFailed": "检查更新失败：",
     "footer.buildDate": "构建日期",
     "footer.version": "版本信息",
-    "footer.support": "问题联系：support@sinoflare.com"
+    "footer.support": "问题联系：support@sinoflare.com",
+    "language.switcher": "Skyline language / 界面语言",
+    "computer.shell": "使用 Shell",
+    "computer.visual": "纯视觉坐标",
+    "computer.shellHint": "可配合 DSH 命令工具，也可操控桌面。",
+    "computer.visualHint": "只使用截图、鼠标和键盘坐标；不调用命令行。",
+    "mem.openFolder": "打开记忆文件夹",
+    "mem.chooseFolder": "更换文件夹",
+    "mem.defaultFolder": "恢复默认位置",
+    "mem.folderPrompt": "输入记忆文件夹的完整路径",
+    "mem.folderChanged": "记忆目录已切换；新目录不会自动搬移旧文件。"
   }
 }

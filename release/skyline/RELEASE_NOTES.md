@@ -1,24 +1,35 @@
-# Skyline 1.0.0.0 — Release Notes
+# Skyline 1.1.0.0 — Release Notes
 
-**Release date:** 2026-12-22  
-**Version:** `1.0.0.0` (package `dsh-skyline@1.0.0`)  
-**Host:** DeepSeek Harness (DSH) `0.3.0-rc.4`  
+**Release date:** 2026-12-24
+
+**Version:** `1.1.0.0` (package `dsh-skyline@1.1.0`)
+
+**Host:** DeepSeek Harness (DSH) `0.3.0-rc.4`
+
 **Platform:** Windows 10 / 11 desktop
 
-Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents.
+Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0 focuses on faster desktop actions, practical Memory controls and two explicit computer workflows.
 
 ## Highlights
+
+### Faster desktop control
+- Reduced fixed desktop-worker waits for mouse, keyboard, scrolling and paste actions; shortened drag interpolation.
+- Faster screen-watch defaults: 120 ms sampling and a 3-second default observation window.
+- Lower visual-mode image encoding cost and larger fixed-action batches (up to 40 steps).
+- These changes reduce Skyline-side overhead; actual task time still depends on Windows, the target app, DSH tool latency and the selected model.
+
+### Shell and Visual-only workflows
+- **Shell** uses Skyline desktop control and may use shell / bash / PowerShell tools exposed by DSH.
+- **Visual-only** registers screenshot and coordinate-based mouse/keyboard tools; its active prompt prohibits terminal and command-line use.
+- The Visual-only policy does not sandbox unrelated host tools outside Skyline's tool registration surface.
 
 ### Liquid-glass desktop island
 - System-level WPF island with real desktop backdrop capture and the compiled `GlassyEffect.ps` shader.
 - Adjustable transparency, wake chime, hide/show and click-through behavior.
 
-### Computer use with three application layers
+### Computer use
 - Resident PowerShell/STA desktop driver: screenshot, click, drag, scroll, type, key and clipboard actions.
-- **Normal** — built-in `skyline_computer` tool.
-- **NexaLite** — self-written external-library tool group `nexa_lite_*` for fast JPEG screenshots and actions.
-- **NexaMax** — external-library tool group `nexa_max_*` with high-quality screenshots, `observe` frame diffing and `batch` action sequences.
-- Only the active layer is registered at runtime; switching layers swaps the tool set in place. Legacy Nexa skills are cleaned from the DSH profile automatically.
+- Only the active Shell or Visual-only workflow is registered at runtime; switching modes swaps the tool set in place. Legacy Nexa skills are cleaned from the DSH profile automatically.
 
 ### Voice input with task steering
 - Say “Hey Skyline” / “你好 Skyline” or press the global hotkey, then dictate.
@@ -31,16 +42,24 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 - The value is injected into the reasoning prompt and synced with DSH's `subagent.maxActiveSubagents` capacity.
 
 ### Memory v3
-- Per-display and per-app JSON + Markdown memory recording coordinates, task routines and action statistics. Stored locally under the DSH home storage directory; not included in the release package.
+- Per-display and per-app JSON + Markdown memory recording coordinates, task routines and action statistics. Settings now provide compact open-folder, change-folder and reset-to-default actions; files remain local and are not included in the release package.
+- Coordinates are stored proportionally to the display dimensions and remapped when the display resolution changes.
+- New routines become verified only when the task finishes successfully; failed and interrupted attempts are removed or rolled back.
+- Memory prompts treat stored routines as historical hints and require fresh visual validation before acting on coordinates.
+- `npm run check` now runs targeted tests for successful-routine verification, failed-attempt rollback, resolution-aware coordinates and memory-folder relocation.
 
-### 10 language packs and global language switching
-- Built-in English (`en`) and Simplified Chinese (`zh`).
-- Downloadable Skyline-adapted packs: 日本語, 한국어, Español, Français, Deutsch, Русский, Português, العربية.
-- The new **Language packs** section in Skyline settings reads the catalogue directly from the GitHub repository and downloads packs that appear in DSH's language list immediately, without restarting.
+### Two computer workflows
+- **Shell** — use Skyline desktop control and DSH-provided shell tools when available.
+- **Visual-only** — register screenshot and coordinate-based mouse/keyboard tools; the active system prompt prohibits shell, terminal, scripts and command-line tools. Uses `nexa_max_*` with `observe` frame diffing and `batch` action sequences.
+
+### English / Simplified Chinese and optional language packs
+- Only English (`en`) and Simplified Chinese (`zh`) are built into the plugin.
+- Other Skyline-adapted packs are optional GitHub downloads and are not included in the plugin archive.
+- The Skyline settings page has a compact instant English / Chinese switch; downloaded packs appear in DSH's language list without restarting.
 
 ### Compact settings page
 - Shorter copy, collapsed advanced sections (Memory, Observation mode, Model channels, Desktop control) and clear primary cards.
-- Language-pack manager, **Check for updates**, footer with joint-development credit (SinoFlare × NexaCloud · Sky Project Team), version `1.0.0.0`, build date `2026-12-22` and support contact.
+- Language-pack manager, **Check for updates**, footer with joint-development credit (SinoFlare × NexaCloud · Sky Project Team), version `1.1.0.0`, build date `2026-12-24` and support contact.
 
 ### Release, documentation and licensing
 - `release/` package: installable plugin body, AI installation prompt and language packs.
@@ -52,13 +71,13 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 
 | Asset | Contents |
 |---|---|
-| `Skyline-1.0.0.0.zip` | Complete release package: `skyline/`, `language/`, `PROMPT.md`, `RELEASE_NOTES.md` |
-| `Skyline-1.0.0.0-plugin.zip` | DSH plugin body only (`skyline/`) |
-| `Skyline-1.0.0.0-language.zip` | Skyline-adapted language packs (`language/`, 10 packs + `index.json`) |
+| `Skyline-1.1.0.0.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
+| `Skyline-1.1.0.0-plugin.zip` | DSH plugin body only (`skyline/`) |
+| `Skyline-1.1.0.0-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
 
 ## Installation
 
-1. Extract `Skyline-1.0.0.0.zip` (or `Skyline-1.0.0.0-plugin.zip`).
+1. Extract `Skyline-1.1.0.0.zip` (or `Skyline-1.1.0.0-plugin.zip`).
 2. Install the plugin body into a DSH profile:
 
    ```powershell
@@ -80,7 +99,7 @@ For source builds: `npm install`, `npm run check`, `npm run build:locales`, `npm
 
 ## Known limitations
 
-- Skyline `1.0.0.0` is the first public release and is still young; the development team currently consists of Xiaobocm only and community maintenance is warmly welcomed.
+- Skyline is maintained by Xiaobocm with the Sky Project Team; community testing and maintenance are warmly welcomed.
 - Windows desktop only at this time.
 - The bundled agent scaling benchmark measures task-pool scheduling and CPU throughput with deterministic tasks; it is not a measurement of LLM inference speed or answer quality.
 - Skyline is source-available under a license with restrictions and is not an OSI-approved open-source license.

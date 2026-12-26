@@ -4,16 +4,17 @@ You are an AI assistant helping a user install **Skyline** (`dsh-skyline`), a Wi
 
 ## What you have been given
 
-A Skyline release package (usually `Skyline-1.0.0.0.zip`, already extracted) with this layout:
+A Skyline release package (usually `Skyline-1.1.0.0.zip`, already extracted) with this layout:
 
 ```text
 skyline/          DSH-installable plugin body (install this folder)
-language/         Skyline-adapted language packs, one JSON file per language, plus index.json
+language/         Built-in English and Simplified Chinese dictionaries
+language-packs/   Optional downloadable language catalogue and translations
 PROMPT.md         This installation prompt
 RELEASE_NOTES.md  English release notes for this version
 ```
 
-Skyline version: `1.0.0.0` (package version `1.0.0`). Build date: 2026-12-22.
+Skyline version: `1.1.0.0` (package version `1.1.0`). Build date: 2026-12-24.
 Supported host: Windows 10 / 11 with DeepSeek Harness `0.3.0-rc.4`.
 
 ## Step 1 — Check prerequisites
@@ -28,7 +29,7 @@ Supported host: Windows 10 / 11 with DeepSeek Harness `0.3.0-rc.4`.
    - Expected DSH version: `0.3.0-rc.4` (Skyline's `engines.dsh` is pinned to it).
    - If `dsh` is not found, ask the user to install or upgrade DeepSeek Harness first, or find the `dsh` launcher bundled with their DSH installation.
 3. Ask the user which DSH **profile** to install into (for example `default` or their existing profile name). Do not guess the profile if the user has several; you can inspect their DSH profile list if a command is available, otherwise ask.
-4. Ask the user for the full path to the extracted package folder if it is not already known. Use the folder that contains `skyline/`, `language/` and `PROMPT.md`. If it is still archived, extract `Skyline-1.0.0.0.zip` first; the `skyline/` folder inside `Skyline-1.0.0.0-plugin.zip` alone is also sufficient for installation.
+4. Ask the user for the full path to the extracted package folder if it is not already known. Use the folder that contains `skyline/`, `language/` and `PROMPT.md`. If it is still archived, extract `Skyline-1.1.0.0.zip` first; the `skyline/` folder inside `Skyline-1.1.0.0-plugin.zip` alone is also sufficient for installation.
 
 Never ask the user to paste API keys, tokens or passwords into the chat. Skyline reads model credentials from DSH itself.
 
@@ -55,11 +56,7 @@ Rules:
 
 ## Step 3 — Language packs
 
-Skyline ships with **English** and **Simplified Chinese** built in. The `language/` folder also contains Skyline-adapted packs:
-
-`en`, `zh`, `ja` (日本語), `ko` (한국어), `es` (Español), `fr` (Français), `de` (Deutsch), `ru` (Русский), `pt` (Português), `ar` (العربية).
-
-The installed plugin body already includes the same `language/` folder, so extra packs are available immediately in **Settings → Skyline → Language packs**. To download packs directly from GitHub instead, use the **Download** buttons in that section (requires internet access).
+Skyline ships with **English** and **Simplified Chinese** built in. Other translations are optional and can be downloaded from **Settings → Skyline → Language packs** when published in the GitHub `language-packs/` directory. The Skyline page has an instant English / Chinese switch.
 
 To switch the whole DSH interface language, use DSH's own language setting; Skyline follows the DSH locale automatically.
 
@@ -78,9 +75,9 @@ These large files are **not** included in the release package. If they are missi
 1. Ask the user to restart DeepSeek Harness (or reload its web UI) so the plugin loads.
 2. In DSH, open **Account menu → Settings → Skyline** (or the equivalent in the user's UI language).
 3. Confirm the page shows:
-   - the Skyline settings cards (Thinking logic, Application layer, Island & sound, Wake Skyline, Language packs and collapsed advanced sections);
+    - the Skyline settings cards (Thinking logic, Shell / Visual-only computer workflow, Island & sound, Wake Skyline, language switcher and collapsed advanced sections);
    - the footer credit **“Jointly developed by SinoFlare and NexaCloud · Sky Project Team”** (localized in the UI language);
-   - version **`1.0.0.0`** and build date **`2026-12-22`**;
+    - version **`1.1.0.0`** and build date **`2026-12-24`**;
    - buttons **Open project on GitHub** and **Check for updates**.
 4. If the page does not appear, check that:
    - DSH version is `0.3.0-rc.4`;
@@ -90,7 +87,7 @@ These large files are **not** included in the release package. If they are missi
 ## Step 6 — Tell the user what to try first
 
 - **Desktop control:** open the computer-control session from Skyline settings or the sidebar button, then ask the agent to look at the screen.
-- **Application layer:** choose **Normal**, **NexaLite** or **NexaMax** depending on whether the user wants the built-in tool or the external-library tool groups.
+- **Computer workflow:** choose **Shell** to combine desktop use with DSH-provided command tools, or **Visual-only** to use screenshots and coordinate-based mouse/keyboard actions without command-line tools.
 - **Voice input during a task:** while a task is running, wake Skyline by voice or hotkey and dictate a new instruction — it is inserted into the active task without interrupting it.
 - **Multi-thread / Super:** choose Multi-thread or Super and set **Max threads** (default `8`, up to `128`).
 

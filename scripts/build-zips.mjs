@@ -4,9 +4,9 @@
  * Run after `npm run build:release`:  npm run build:zips
  *
  * Outputs (in release/):
- *   Skyline-<version>.zip           complete package: skyline/, language/, PROMPT.md, RELEASE_NOTES.md
+ *   Skyline-<version>.zip           complete package: skyline/, language/, language-packs/, update_log/, PROMPT.md, RELEASE_NOTES.md
  *   Skyline-<version>-plugin.zip    DSH plugin body only: skyline/
- *   Skyline-<version>-language.zip  language packs only: language/
+ *   Skyline-<version>-language.zip  built-in and optional language packs: language/, language-packs/
  *
  * Uses the bsdtar shipped with Windows 10 1803+ / Windows 11 (`tar -a -c -f`) so that zip entry
  * names use forward slashes as required by the ZIP specification (PowerShell 5.1 Compress-Archive
@@ -52,7 +52,7 @@ function main() {
   if (!m) fail('SKYLINE_VERSION not found in src/host.js');
   const version = m[1];
 
-  for (const name of ['skyline', 'language', 'PROMPT.md', 'RELEASE_NOTES.md']) {
+  for (const name of ['skyline', 'language', 'language-packs', 'update_log', 'PROMPT.md', 'RELEASE_NOTES.md']) {
     if (!existsSync(join(RELEASE, name))) fail(`missing release/${name} — run npm run build:release first`);
   }
 
@@ -62,19 +62,21 @@ function main() {
     mkdirSync(bundle, { recursive: true });
     cpSync(join(RELEASE, 'skyline'), join(bundle, 'skyline'), { recursive: true });
     cpSync(join(RELEASE, 'language'), join(bundle, 'language'), { recursive: true });
+    cpSync(join(RELEASE, 'language-packs'), join(bundle, 'language-packs'), { recursive: true });
+    cpSync(join(RELEASE, 'update_log'), join(bundle, 'update_log'), { recursive: true });
     cpSync(join(RELEASE, 'PROMPT.md'), join(bundle, 'PROMPT.md'));
     cpSync(join(RELEASE, 'RELEASE_NOTES.md'), join(bundle, 'RELEASE_NOTES.md'));
 
-    const full = makeZip(join(RELEASE, `Skyline-${version}.zip`), bundle, ['skyline', 'language', 'PROMPT.md', 'RELEASE_NOTES.md']);
+    const full = makeZip(join(RELEASE, `Skyline-${version}.zip`), bundle, ['skyline', 'language', 'language-packs', 'update_log', 'PROMPT.md', 'RELEASE_NOTES.md']);
     const plugin = makeZip(join(RELEASE, `Skyline-${version}-plugin.zip`), RELEASE, ['skyline']);
-    const language = makeZip(join(RELEASE, `Skyline-${version}-language.zip`), RELEASE, ['language']);
+    const language = makeZip(join(RELEASE, `Skyline-${version}-language.zip`), RELEASE, ['language', 'language-packs']);
 
     const need = (zip, names) => {
       for (const n of names) if (!zip.tops.includes(n)) fail(`archive is missing top-level entry: ${n}`);
     };
-    need(full, ['skyline', 'language', 'PROMPT.md', 'RELEASE_NOTES.md']);
+    need(full, ['skyline', 'language', 'language-packs', 'update_log', 'PROMPT.md', 'RELEASE_NOTES.md']);
     need(plugin, ['skyline']);
-    need(language, ['language']);
+    need(language, ['language', 'language-packs']);
     const forbidden = plugin.entries.filter((e) => /(^|\/)(node_modules|vendor|models|\.dsh-home|\.git)(\/|$)/.test(e));
     if (forbidden.length) fail(`plugin archive contains forbidden paths: ${forbidden.slice(0, 3).join(', ')}`);
   } finally {

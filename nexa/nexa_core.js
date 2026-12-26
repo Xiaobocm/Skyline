@@ -34,7 +34,7 @@ const NEXA_MAX_ACTIONS = ['screenshot', 'observe', 'batch', 'watch', ...NEXA_BAS
 const MAX_TYPE_CHARS = 20000;
 const MAX_WAIT_MS = 10000;
 const MAX_WATCH_SECONDS = 30;
-const MAX_BATCH_STEPS = 24;
+const MAX_BATCH_STEPS = 40;
 
 const NEXA_PROFILES = {
   classic: {
@@ -46,8 +46,8 @@ const NEXA_PROFILES = {
     watch: { w: 1600, h: 1000, format: 'jpeg', quality: 80 },
   },
   max: {
-    shot: { w: 2560, h: 1600, format: 'jpeg', quality: 86 },
-    watch: { w: 1920, h: 1200, format: 'jpeg', quality: 84 },
+    shot: { w: 1440, h: 900, format: 'jpeg', quality: 64 },
+    watch: { w: 1120, h: 700, format: 'jpeg', quality: 56 },
   },
 };
 
@@ -139,7 +139,7 @@ function nexa_outputDefinition() {
 function nexa_prefsSummary(prefs) {
   const p = prefs && typeof prefs === 'object' ? prefs : {};
   const ws = Number.isFinite(Number(p.watchSeconds)) ? Number(p.watchSeconds) : 5;
-  const wi = Number.isFinite(Number(p.watchIntervalMs)) ? Number(p.watchIntervalMs) : 300;
+  const wi = Number.isFinite(Number(p.watchIntervalMs)) ? Number(p.watchIntervalMs) : 120;
   return { p, ws, wi };
 }
 
@@ -279,7 +279,7 @@ function nexa_screenParameters(variant) {
       type: 'string',
       enum: actions,
       description: isMax
-        ? '观察动作：screenshot 高清截图 / observe 智能对比是否变化 / watch 盯屏等待变化'
+        ? '观察动作：screenshot 高清截图 / observe 智能对比是否变化 / watch 快速盯屏等待变化'
         : '观察动作：screenshot 高速截图 / watch 盯屏等待变化',
     },
     seconds: { type: 'number', description: 'watch 动作的最长观察时长（秒，1-30；默认最多 3 秒，建议 1-3 秒）。' },
@@ -495,7 +495,7 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     const wp = (() => { try { return readPrefsFn(); } catch { return {}; } })();
     const watchFallback = variant === 'classic' ? (Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 5) : Math.min(3, Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 3);
     const seconds = Math.max(1, Math.min(MAX_WATCH_SECONDS, Math.round(nexa_argNumber(args, 'seconds', { required: false, fallback: watchFallback }))));
-    const interval = Math.max(150, Math.min(2000, Math.round(nexa_argNumber(args, 'intervalMs', { required: false, fallback: Number.isFinite(Number(wp.watchIntervalMs)) ? Number(wp.watchIntervalMs) : 300 }))));
+    const interval = Math.max(100, Math.min(2000, Math.round(nexa_argNumber(args, 'intervalMs', { required: false, fallback: Number.isFinite(Number(wp.watchIntervalMs)) ? Number(wp.watchIntervalMs) : 120 }))));
     const { attachments, byteCap, maxBytes, allowPng, allowJpeg } = imageBudget();
     const spec = profile.watch;
     const fmt = pickFormat(spec, { allowPng, allowJpeg });
@@ -693,7 +693,7 @@ function nexa_createRuntime(ctx, computer, options = {}) {
       let task = '';
       try { task = String(getTask() || ''); } catch {}
       const memAction = actionName === 'observe' ? 'screenshot' : actionName;
-      const extra = { app: state.app, shot: !!(res && res.image), scale: state.scale, task, args: argsObj };
+      const extra = { app: state.app, shot: !!(res && res.image), scale: state.scale, screenWidth: state.width, screenHeight: state.height, task, args: argsObj };
       if (['click', 'double_click', 'right_click'].includes(actionName) && state.width > 0 && state.height > 0) {
         const x = Number(argsObj.x), y = Number(argsObj.y);
         if (Number.isFinite(x) && Number.isFinite(y)) extra.region = nexa_regionName(x / state.width, y / state.height);

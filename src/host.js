@@ -42,7 +42,9 @@ export const DEFAULT_PREFS = Object.freeze({
   deepModel: '',
   deepEffort: '',
   computerSessionId: '',
+  computerMode: 'shell',
   captureMode: 'screenshot',
+  memoryDir: '',
   memoryEnabled: true,
   liquidGlass: true,
   glassTransparency: 60,
@@ -50,12 +52,12 @@ export const DEFAULT_PREFS = Object.freeze({
   thinkingLevel: 'short',
   reasoningMode: 'single',
   maxAgents: 8,
-  appMode: 'nexalite',
+  appMode: 'nexamax',
   wakeEnabled: true,
   voiceWake: true,
   hotkey: 'Ctrl+Alt+Space',
-  watchSeconds: 5,
-  watchIntervalMs: 300,
+  watchSeconds: 3,
+  watchIntervalMs: 120,
   islandDurationMs: 5600,
   capsuleShowElapsed: true,
   capsuleShowSessions: true,
@@ -107,7 +109,9 @@ export const Config = z ? z.object({
   deepModel: z.string().default('').description('深思通道：模型').volatile(),
   deepEffort: z.string().default('').description('深思通道：思考强度').volatile(),
   computerSessionId: z.string().default('').description('专属电脑操控会话 id').volatile(),
+  computerMode: choice(['shell', 'visual'], 'shell').description('电脑工作流：shell（可配合主机命令工具）/ visual（只看截图和坐标操作）').volatile(),
   captureMode: choice(['screenshot', 'watch'], 'screenshot').description('桌面观测模式：screenshot 按需截图 / watch 持续盯屏').volatile(),
+  memoryDir: z.string().default('').description('Memory 数据目录；留空使用 DSH 默认 Skyline 存储目录').volatile(),
   memoryEnabled: z.boolean().default(true).description('Memory 记忆：按显示器记录常用操作与坐标套路以加速').volatile(),
   liquidGlass: z.boolean().default(true).description('灵动岛液态玻璃外观').volatile(),
   glassTransparency: z.number().min(0).max(100).default(60).description('灵动岛玻璃透明度（0 不透明磨砂 / 100 完全透明）').volatile(),
@@ -115,12 +119,12 @@ export const Config = z ? z.object({
   thinkingLevel: choice(['short', 'long', 'max'], 'short').description('思考逻辑：短思考链（默认，最快）/ 长思考 / 超长思考').volatile(),
   reasoningMode: choice(['single', 'multi', 'super'], 'single').description('多线程推理逻辑：单线程 / 多线程 / Super（主智能体拆分任务并指导多个子智能体，最后汇总）').volatile(),
   maxAgents: z.number().min(1).max(128).step(1).default(8).description('多线程 / Super 最大线程数（并行子智能体上限，默认 8，最高 128）').volatile(),
-  appMode: choice(['normal', 'nexalite', 'nexamax'], 'nexalite').description('应用层：普通（skyline_computer）/ NexaLite（nexa_lite 外部库工具组）/ NexaMax（nexa_max 外部库工具组）').volatile(),
+  appMode: choice(['normal', 'nexalite', 'nexamax'], 'nexamax').description('旧版兼容字段；电脑模式由 computerMode 控制').volatile(),
   wakeEnabled: z.boolean().default(true).description('启用 Skyline 唤醒（全局快捷键与本地语音）').volatile(),
   voiceWake: z.boolean().default(true).description('本地语音唤醒（Hey Skyline / 你好 Skyline，不联网）').volatile(),
   hotkey: z.string().default('Ctrl+Alt+Space').description('唤醒 Skyline 的全局快捷键').volatile(),
-  watchSeconds: z.number().min(1).max(30).default(5).description('盯屏默认观察时长（秒）').volatile(),
-  watchIntervalMs: z.number().min(150).max(2000).default(300).description('盯屏采样间隔（毫秒）').volatile(),
+  watchSeconds: z.number().min(1).max(30).default(3).description('盯屏默认观察时长（秒）').volatile(),
+  watchIntervalMs: z.number().min(100).max(2000).default(120).description('盯屏采样间隔（毫秒）').volatile(),
   islandDurationMs: z.number().min(1500).max(20000).default(5600).description('唤醒后灵动岛停留时长（毫秒）').volatile(),
   capsuleShowElapsed: z.boolean().default(true).description('胶囊显示任务用时').volatile(),
   capsuleShowSessions: z.boolean().default(true).description('胶囊面板显示最近会话').volatile(),
@@ -148,7 +152,7 @@ export function readPrefs(config = {}) {
   const num = (value, min, max, fallback) => { const n = Number(value); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback; };
   prefs.glassTransparency = num(prefs.glassTransparency, 0, 100, DEFAULT_PREFS.glassTransparency);
   prefs.watchSeconds = num(prefs.watchSeconds, 1, 30, DEFAULT_PREFS.watchSeconds);
-  prefs.watchIntervalMs = num(prefs.watchIntervalMs, 150, 2000, DEFAULT_PREFS.watchIntervalMs);
+  prefs.watchIntervalMs = num(prefs.watchIntervalMs, 100, 2000, DEFAULT_PREFS.watchIntervalMs);
   prefs.islandDurationMs = num(prefs.islandDurationMs, 1500, 20000, DEFAULT_PREFS.islandDurationMs);
   if (!POSITIONS.includes(prefs.position)) prefs.position = DEFAULT_PREFS.position;
   if (!LANES.includes(prefs.activeLane)) prefs.activeLane = DEFAULT_PREFS.activeLane;
@@ -156,9 +160,9 @@ export function readPrefs(config = {}) {
   if (!['short', 'long', 'max'].includes(prefs.thinkingLevel)) prefs.thinkingLevel = DEFAULT_PREFS.thinkingLevel;
   if (!['single', 'multi', 'super'].includes(prefs.reasoningMode)) prefs.reasoningMode = DEFAULT_PREFS.reasoningMode;
   prefs.maxAgents = num(prefs.maxAgents, 1, 128, DEFAULT_PREFS.maxAgents);
-  if (!['normal', 'nexalite', 'nexamax'].includes(prefs.appMode)) prefs.appMode = DEFAULT_PREFS.appMode;
+  if (!['shell', 'visual'].includes(prefs.computerMode)) prefs.computerMode = DEFAULT_PREFS.computerMode;
   if (!['auto', 'vosk', 'system'].includes(prefs.wakeEngine)) prefs.wakeEngine = 'auto';
-  for (const key of ['fastProvider', 'fastModel', 'fastEffort', 'deepProvider', 'deepModel', 'deepEffort', 'computerSessionId', 'hotkey', 'sttModel', 'sttLanguage', 'sttApiKey', 'micDevice']) {
+  for (const key of ['fastProvider', 'fastModel', 'fastEffort', 'deepProvider', 'deepModel', 'deepEffort', 'computerSessionId', 'memoryDir', 'hotkey', 'sttModel', 'sttLanguage', 'sttApiKey', 'micDevice']) {
     prefs[key] = typeof prefs[key] === 'string' ? prefs[key] : '';
   }
   prefs.micDevice = /^\d{1,2}$/.test(prefs.micDevice.trim()) ? prefs.micDevice.trim() : '';
@@ -210,6 +214,108 @@ export class SkylineMemory {
       const raw = JSON.parse(readFileSync(this.indexPath, 'utf8'));
       this.load(raw);
     } catch {}
+  }
+  finishRoutine(task, success) {
+    const norm = String(task || '').trim().toLowerCase().replace(/[，。！？、,.!?:;；\s]+/g, '');
+    if (!norm || !this.activeRoutine || this.activeRoutine.key !== norm || !this.activeRoutine.appSlug) return false;
+    let app = this.appData.get(this.activeRoutine.appSlug);
+    let routine = app?.routines?.[norm];
+    const existing = this.findRoutine(norm, this.activeRoutine.appSlug);
+    if (existing && !this.activeRoutine.hadOld) {
+      this.activeRoutine.hadOld = true;
+      this.activeRoutine.previousRoutine = structuredClone(existing.r);
+      this.activeRoutine.appSlug = existing.appSlug;
+      app = this.appData.get(existing.appSlug);
+      routine = app?.routines?.[norm];
+    }
+    if (!success) {
+      if (routine && this.activeRoutine.hadOld) app.routines[norm] = this.activeRoutine.previousRoutine;
+      else if (routine) delete app.routines[norm];
+      this.dirtyApps.add(this.activeRoutine.appSlug);
+      this.resetRoutine();
+      this.schedule();
+      return false;
+    }
+    if (routine) {
+      routine.count = this.activeRoutine.hadOld ? Math.max(1, Number(this.activeRoutine.previousRoutine?.count) || 1) + 1 : 1;
+      routine.verifiedAt = Date.now();
+      routine.updatedAt = Date.now();
+      this.dirtyApps.add(this.activeRoutine.appSlug);
+      this.schedule();
+    } else if (app) {
+      app.routines[norm] = {
+        task: String(task).trim().slice(0, 80),
+        steps: this.activeRoutine.steps.slice(),
+        count: 1,
+        verifiedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      this.dirtyApps.add(this.activeRoutine.appSlug);
+      this.schedule();
+    }
+    this.resetRoutine();
+    return true;
+  }
+  recordRoutineStep(action, args = {}) {
+    const active = this.activeRoutine;
+    if (!active?.key || !active.appSlug) return;
+    if (!active.hadOld) return;
+    const app = this.appData.get(active.appSlug);
+    const routine = app?.routines?.[active.key];
+    if (!routine) return;
+    const step = { a: action };
+    for (const key of ['x', 'y', 'x2', 'y2', 'dx', 'dy', 'ms']) {
+      const value = Number(args[key]);
+      if (Number.isFinite(value)) step[key] = Math.round(value);
+    }
+    if (typeof args.text === 'string' && args.text.trim()) step.text = clip(args.text, 40);
+    if (typeof args.key === 'string' && args.key.trim()) step.key = clip(args.key, 24);
+    routine.steps.push(step);
+    routine.steps = routine.steps.slice(-24);
+    routine.updatedAt = Date.now();
+    this.dirtyApps.add(active.appSlug);
+    this.schedule();
+  }
+  relocate(dir) {
+    if (!dir || dir === this.dir) return this;
+    const sourceDir = this.dir;
+    const sourceIndexPath = this.indexPath;
+    const sourceMdPath = this.mdPath;
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.flush();
+    this.dir = dir;
+    this.indexPath = join(dir, 'memory.json');
+    this.mdPath = join(dir, 'memory.md');
+    mkdirSync(dir, { recursive: true });
+    let existing = null;
+    try { existing = JSON.parse(readFileSync(this.indexPath, 'utf8')); } catch {}
+    if (existing) {
+      const outgoing = new Map(this.appData);
+      const incoming = new SkylineMemory(dir);
+      incoming.currentDisplay = this.currentDisplay;
+      incoming.load(existing);
+      for (const [slug, app] of outgoing) incoming.appData.set(slug, app);
+      this.index = incoming.index;
+      this.appData = incoming.appData;
+    } else {
+      const currentIndex = JSON.stringify(this.index, null, 2);
+      this.dir = sourceDir;
+      this.indexPath = sourceIndexPath;
+      this.mdPath = sourceMdPath;
+      writeFileSync(join(dir, 'memory.json'), currentIndex, 'utf8');
+      mkdirSync(join(dir, 'apps', this.index.activeProfileId || '_'), { recursive: true });
+      for (const [slug, app] of this.appData) {
+        writeFileSync(join(dir, 'apps', this.index.activeProfileId || '_', `${slug}.json`), JSON.stringify(app, null, 2), 'utf8');
+        writeFileSync(join(dir, 'apps', this.index.activeProfileId || '_', `${slug}.md`), this.appMarkdown(app), 'utf8');
+      }
+      this.dir = dir;
+      this.indexPath = join(dir, 'memory.json');
+      this.mdPath = join(dir, 'memory.md');
+    }
+    if (!this.profile() && this.currentDisplay) this.createProfileForDisplay();
+    this.dirtyApps = new Set(this.appData.keys());
+    this.flush();
+    return this;
   }
   emptyIndex() { return { version: 3, activeProfileId: '', updatedAt: 0, profiles: {} }; }
   emptyApp(slug, label) {
@@ -440,9 +546,16 @@ export class SkylineMemory {
         if (Number.isFinite(x) && Number.isFinite(y)) {
           const key = appLabel + '|' + action;
           const list = Array.isArray(app.coords[key]) ? app.coords[key] : [];
-          const hit = list.find((c) => c && Math.abs(c.x - x) <= 4 && Math.abs(c.y - y) <= 4);
-          if (hit) { hit.n = (hit.n || 1) + 1; hit.at = now; }
-          else list.push({ x: Math.round(x), y: Math.round(y), n: 1, at: now });
+          const scale = Number(extra.scale) > 0 ? Number(extra.scale) : 1;
+          const width = Number(extra.screenWidth) || 0;
+          const height = Number(extra.screenHeight) || 0;
+          const nx = width ? Math.round(((x * scale) / width) * 10000) / 10000 : null;
+          const ny = height ? Math.round(((y * scale) / height) * 10000) / 10000 : null;
+          const hit = list.find((c) => c && (Number.isFinite(c.nx) && Number.isFinite(c.ny)
+            ? Math.abs(c.nx - nx) <= 0.008 && Math.abs(c.ny - ny) <= 0.008
+            : c.width === width && c.height === height && Math.abs(c.x - x) <= 4 && Math.abs(c.y - y) <= 4));
+          if (hit) { hit.n = (hit.n || 1) + 1; hit.at = now; hit.nx = nx; hit.ny = ny; hit.width = width; hit.height = height; }
+          else list.push({ x: Math.round(x), y: Math.round(y), nx, ny, width, height, scale, n: 1, at: now });
           list.sort((a, b) => (b.n - a.n) || (b.at - a.at));
           app.coords[key] = list.slice(0, 8);
         }
@@ -450,13 +563,12 @@ export class SkylineMemory {
       app.updatedAt = now;
       this.dirtyApps.add(slug);
       const task = typeof extra.task === 'string' ? extra.task.trim().replace(/\s+/g, ' ').slice(0, 80) : '';
-      if (task && action !== 'wait') {
+      if (task && action !== 'wait' && action !== 'memory' && action !== 'screenshot' && action !== 'watch') {
         const norm = task.toLowerCase().replace(/[，。！？、,.!?:;；\s]+/g, '');
         if (norm.length >= 2) {
-          if (this.activeRoutine.key !== norm || now - this.activeRoutine.lastAt > 180000 || !this.appData.has(this.activeRoutine.appSlug || '')) {
-            const old = this.findRoutine(norm, slug);
-            const ownerSlug = old && old.appSlug ? old.appSlug : slug;
-            this.activeRoutine = { key: norm, appSlug: ownerSlug, steps: [], lastAt: now, count: old && old.r ? (old.r.count || 0) + 1 : 1, hadOld: !!(old && old.r && Array.isArray(old.r.steps) && old.r.steps.length), oldLen: old && old.r && Array.isArray(old.r.steps) ? old.r.steps.length : 0 };
+          const sameTask = this.activeRoutine.key === norm && this.activeRoutine.appSlug === slug && now - this.activeRoutine.lastAt <= 180000;
+          if (!sameTask) {
+            this.activeRoutine = { key: norm, appSlug: slug, steps: [], lastAt: now, count: 1, hadOld: false, previousRoutine: null };
           }
           this.activeRoutine.lastAt = now;
           const step = { a: action };
@@ -465,17 +577,13 @@ export class SkylineMemory {
             if (typeof args.text === 'string' && args.text.trim()) step.text = clip(args.text, 40);
             if (typeof args.key === 'string' && args.key.trim()) step.key = clip(args.key, 24);
           }
+          if (!this.activeRoutine.hadOld) {
+            this.activeRoutine.steps.push(step);
+            this.activeRoutine.steps = this.activeRoutine.steps.slice(-24);
+          }
           const owner = this.appData.get(this.activeRoutine.appSlug) || app;
           if (appLabel) step.app = appLabel.slice(0, 28);
-          if (action !== 'screenshot' && action !== 'watch' || this.activeRoutine.steps.length === 0) this.activeRoutine.steps.push(step);
-          this.activeRoutine.steps = this.activeRoutine.steps.slice(-24);
           const ownerSlug = this.activeRoutine.appSlug;
-          if (!this.activeRoutine.hadOld || this.activeRoutine.steps.length >= this.activeRoutine.oldLen) {
-            owner.routines[norm] = { task, steps: this.activeRoutine.steps.slice(), count: this.activeRoutine.count || 1, updatedAt: now };
-          } else if (owner.routines[norm]) {
-            owner.routines[norm].count = Math.max(owner.routines[norm].count || 1, this.activeRoutine.count || 1);
-            owner.routines[norm].updatedAt = now;
-          }
           owner.updatedAt = now;
           this.dirtyApps.add(ownerSlug);
         }
@@ -612,7 +720,17 @@ export class SkylineMemory {
       for (const [key, list] of Object.entries(app.coords || {})) {
         if (!Array.isArray(list) || !list.length) continue;
         const [label, action] = key.split('|');
-        for (const c of list.slice(0, 1)) if (c && c.n >= 2) out.push({ app: label || app.label, action, x: c.x, y: c.y, n: c.n });
+        for (const c of list.slice(0, 1)) if (c && c.n >= 2) {
+          const nx = Number(c.nx), ny = Number(c.ny);
+          const width = Number(this.currentDisplay?.width) || 0;
+          const height = Number(this.currentDisplay?.height) || 0;
+          const originX = Number(this.currentDisplay?.originX) || 0;
+          const originY = Number(this.currentDisplay?.originY) || 0;
+          out.push({ app: label || app.label, action,
+            x: width && Number.isFinite(nx) ? Math.round(nx * width + (originX < 0 ? -originX : 0)) : c.x,
+            y: height && Number.isFinite(ny) ? Math.round(ny * height + (originY < 0 ? -originY : 0)) : c.y,
+            n: c.n, nx, ny });
+        }
       }
     }
     out.sort((a, b) => b.n - a.n);
@@ -694,7 +812,7 @@ export class SkylineMemory {
     const s = this.summary();
     const parts = [];
     const r = this.matchRoutine(task);
-    if (r) parts.push(`记忆命中「${clip(r.task, 24)}」：${this.routineText(r)}`);
+    if (r) parts.push(`相关成功套路「${clip(r.task, 24)}」（历史 ${r.count || 1} 次）：${this.routineText(r)}；先截图核对当前界面，坐标不匹配时重新定位`);
     if (s.apps.length && !r) parts.push('常用应用 ' + s.apps.slice(0, 3).map((x) => x.name).join('/'));
     const coords = s.coords.slice(0, 2);
     if (coords.length) parts.push('常用坐标 ' + coords.map((c) => `${c.app || '桌面'} ${c.action}(${c.x},${c.y})`).join(' / '));
@@ -708,6 +826,8 @@ export class SkylineMemory {
     const s = this.summary();
     const lines = [];
     lines.push('# Skyline Memory');
+    lines.push('');
+    lines.push('Use recent successful task routines as starting points, then verify every screen-dependent step against a fresh screenshot. Coordinates are tied to the display and layout where they were recorded and may become stale after scaling, window movement, resolution changes, or UI updates. Prefer semantic controls and visible labels when available; re-observe after navigation, dialogs, errors, or unexpected results. Record reliable routines only after the user task succeeds.');
     lines.push('');
     lines.push('- 当前记忆：' + (p ? `「${p.name}」` : '（无）'));
     if (this.currentDisplay) lines.push('- 当前显示器：' + this.currentDisplay.label);
@@ -857,6 +977,21 @@ function memoryDir() {
   return join(home, 'storages', 'skyline');
 }
 
+function resolveMemoryDir(prefs = {}) {
+  const configured = typeof prefs.memoryDir === 'string' ? prefs.memoryDir.trim() : '';
+  if (configured) return configured;
+  try {
+    const stored = JSON.parse(readFileSync(join(memoryDir(), 'memory-location.json'), 'utf8'));
+    if (typeof stored.path === 'string' && stored.path.trim()) return stored.path.trim();
+  } catch {}
+  return memoryDir();
+}
+
+function defaultMemoryDir() {
+  const home = process.env.DSH_HOME && process.env.DSH_HOME.trim() ? process.env.DSH_HOME.trim() : join(homedir(), '.dsh');
+  return join(home, 'storages', 'skyline');
+}
+
 const NEXA_LEGACY_SKILL_IDS = ['nexalite', 'nexamax'];
 /**
  * Remove Nexa skill files installed by older Skyline versions.
@@ -895,9 +1030,10 @@ const TOOL_ACTION_LABELS = {
   move: '移动鼠标', drag: '拖拽', scroll: '滚动', type: '输入文字', key: '按键', wait: '等待', memory: '整理记忆',
 };
 const TOOL_NAME_LABELS = {
-  skyline_computer: '桌面操控', cua_run_code: '电脑操控', skill: '加载技能', read: '读取文件', write: '写入文件',
+  skyline_computer: '桌面操控', nexa_max_screen: '观察屏幕', nexa_max_action: '桌面动作', nexa_max_batch: '批量桌面操作', nexa_max_memory: '读取桌面记忆', nexa_lite_screen: '观察屏幕', nexa_lite_action: '桌面动作', nexa_lite_memory: '读取桌面记忆', cua_run_code: '电脑操控', skill: '加载技能', read: '读取文件', write: '写入文件',
   edit: '编辑文件', bash: '执行命令', pwsh: '执行命令', web_search: '搜索网页', web_fetch: '抓取网页',
 };
+const COMPUTER_TOOL_NAMES = new Set(['skyline_computer', 'nexa_max_screen', 'nexa_max_action', 'nexa_max_batch', 'nexa_max_memory', 'nexa_lite_screen', 'nexa_lite_action', 'nexa_lite_memory']);
 const tailRaw = (value, max = 900) => {
   const s = String(value || '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ' ').replace(/\r\n?/g, '\n');
   return s.length > max ? s.slice(-max) : s;
@@ -920,11 +1056,13 @@ function describeToolCall(name, rawArgs) {
     }
     return '';
   };
-  if (name === 'skyline_computer') {
-    const action = pick('action');
+  if (COMPUTER_TOOL_NAMES.has(name)) {
+    const action = name.endsWith('_screen') ? pick('action') || 'screenshot' : name.endsWith('_batch') ? 'batch' : name.endsWith('_memory') ? 'memory' : pick('action');
     const label = TOOL_ACTION_LABELS[action] || action || '操作';
     let extra = '';
     if (action === 'type' || action === 'key') extra = pick('text', 'key');
+    else if (name.endsWith('_screen')) extra = pick('action') || 'screenshot';
+    else if (name.endsWith('_batch')) extra = Array.isArray(args.steps) ? `${args.steps.length} 步` : 'batch';
     else if (['click', 'double_click', 'right_click', 'move', 'drag', 'scroll'].includes(action)) {
       const x = Number(args.x), y = Number(args.y);
       if (Number.isFinite(x) && Number.isFinite(y)) extra = `${Math.round(x)},${Math.round(y)}`;
@@ -1030,6 +1168,7 @@ export class SkylineActivity {
         break;
       }
       case 'turn/start': {
+        try { this.finishRoutine(item.request, false); } catch {}
         item.tools.clear();
         item.waiting.clear();
         item.reply = '';
@@ -1069,7 +1208,7 @@ export class SkylineActivity {
       case 'tool/call': {
         const callId = typeof d.callId === 'string' ? d.callId : String(d.callId ?? '');
         const toolName = clip(d.name, 60);
-        if (toolName === TOOL_NAME) item.computer = true;
+        if (COMPUTER_TOOL_NAMES.has(toolName)) item.computer = true;
         if (callId) item.tools.set(callId, toolName || 'tool');
         if (toolName) item.tool = toolName;
         item.toolDetail = describeToolCall(toolName, d.arguments ?? d.input ?? d.args ?? '');
@@ -1186,6 +1325,7 @@ export class SkylineActivity {
         item.streaming = false;
         item.retry = '';
         item.ended = Math.max(eventTime, started);
+        try { this.onTurnComplete?.(id, state === 'completed'); } catch {}
         if (state === 'completed') item.summary = clip(item.reply, 160);
         item.detail = state === 'completed' ? clip(item.summary || '', 110)
           : state === 'paused' ? '已停止'
@@ -1442,19 +1582,19 @@ function attachActivity(ctx, activity, hooks = {}) {
 /** Dynamic Skyline reasoning / sub-agent / computer-use policy section for the system prompt. */
 export function buildReasoningSection(prefs) {
   const mode = ['single', 'multi', 'super'].includes(prefs?.reasoningMode) ? prefs.reasoningMode : 'single';
-  const appMode = prefs?.appMode === 'nexamax' ? 'nexamax' : prefs?.appMode === 'nexalite' ? 'nexalite' : 'normal';
-  const toolGroup = appMode === 'nexamax' ? 'nexa_max_*' : appMode === 'nexalite' ? 'nexa_lite_*' : 'skyline_computer';
+  const toolGroup = prefs?.computerMode === 'visual' ? 'nexa_max_*' : 'skyline_computer';
   const maxAgents = Math.max(1, Math.min(128, Number.isFinite(Number(prefs?.maxAgents)) ? Math.round(Number(prefs.maxAgents)) : 8));
+  const computerMode = prefs?.computerMode === 'visual' ? 'visual' : 'shell';
   const lines = [];
   lines.push('## Skyline 思考与协作逻辑');
+  lines.push(`- 当前电脑模式：${computerMode === 'visual' ? '纯视觉（仅截图与坐标操作）' : 'Shell（桌面工具 + 可用的 DSH 命令工具）'}；严格按该模式使用工具。`);
   lines.push('- 连续执行，不要停下来：收到任务后直接连续调用工具推进，直到完成或确实需要用户提供权限/信息/关键选择；不要每完成一步就停下来汇报或征求确认，不要只描述计划而不执行。完成后用一两句话总结。');
-  if (appMode === 'nexalite') {
-    lines.push('- 电脑操控使用 NexaLite 自写外部库工具组（`nexa_lite_screen` / `nexa_lite_action` / `nexa_lite_memory`，魔改 computer use 极速版）：用 `nexa_lite_screen` 截图或 watch，用 `nexa_lite_action` 执行鼠标键盘动作，用 `nexa_lite_memory` 读写记忆；优先复用记忆，能直接点击/输入就不再截图确认；需要等待画面变化时用 screen 工具的 watch（seconds 建议 1–3，变化稳定后自动提前返回），不要用 wait 长时间空等；不要调用 skyline_computer、nexa_max_* 或 cua_*。');
-  } else if (appMode === 'nexamax') {
-    lines.push('- 电脑操控使用 NexaMax 自写外部库工具组（`nexa_max_screen` / `nexa_max_action` / `nexa_max_batch` / `nexa_max_memory`，魔改 computer use 满血版）：用 `nexa_max_screen` 高清截图、observe 智能对比（画面无变化时只返回文字、不重复传图）或 watch 等待变化；单步鼠标键盘动作用 `nexa_max_action`，连续多步固定流程用 `nexa_max_batch` 一次完成，记忆用 `nexa_max_memory`；优先复用记忆，保持连续高速执行；不要调用 skyline_computer、nexa_lite_* 或 cua_*。');
-  } else {
-    lines.push('- 电脑操控使用 `skyline_computer`：先观察再操作，减少重复截图；需要等待画面变化时用 watch（seconds 建议 1–3，变化稳定后自动提前返回），不要用 wait 长时间空等。');
+  if (prefs?.memoryEnabled !== false) {
+    lines.push('- Memory 使用规则：先读取工具自动附带的相关记忆；将其视为经验线索而不是当前界面事实。坐标可能因分辨率、窗口位置或布局变化而失效，操作前通过最新截图校准；只有任务确实成功后才复用/沉淀流程，失败后先纠正再记录，不要把猜测写成记忆。');
   }
+  lines.push(computerMode === 'visual'
+    ? '- 纯视觉模式只用 `nexa_max_screen` 截图/观察和 `nexa_max_action` 坐标鼠标键盘操作；多步固定流程可用 `nexa_max_batch`。禁止调用 shell、bash、PowerShell、终端、脚本、`skyline_computer` 和 `nexa_lite_*`。界面变化后重新截图，坐标只对最近截图有效。'
+    : '- Shell 模式使用 `skyline_computer` 操控桌面；文件、程序或系统操作可使用 DSH 当前实际提供的 shell / bash / PowerShell 工具。未提供时不要虚构工具；涉及界面状态时用截图核实。');
   if (mode === 'multi') {
     lines.push(`- 当前推理模式：多线程（子智能体并行思考），最大线程数：${maxAgents}（同一时刻最多 ${maxAgents} 个子智能体并行；任务更多时按波次分批启动，不要超过该上限）。先快速判断任务是否可并行：把彼此独立的部分拆成子任务，在同一条 assistant 消息中并行调用 \`subagent\`（需要继承完整上下文时用 \`subagent_fork\`），不要每次只启动一个然后干等；如果当前会话未提供委派工具，则由你自己直接完成。`);
     lines.push('- 子任务提示词要写清目标、范围、输入、交付物与输出格式，并要求子智能体先独立拆解思考、再执行、最后自检并返回简洁且自包含的结果。启动后主线继续做不依赖子结果的工作；需要等待结果时不要空轮询，结束本轮等待完成通知或按工具说明收集结果。');
@@ -1499,11 +1639,11 @@ const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'languag
 const LANGUAGE_PACKS_PATH = '/skyline/api/language-packs';
 const LANGUAGE_PACKS_INSTALL_PATH = '/skyline/api/language-packs/install';
 const UPDATE_CHECK_PATH = '/skyline/api/update-check';
-const SKYLINE_VERSION = '1.0.0.0';
-const SKYLINE_BUILD_DATE = '2026-12-22';
+const SKYLINE_VERSION = '1.1.0.0';
+const SKYLINE_BUILD_DATE = '2026-12-24';
 const SKYLINE_REPO_URL = 'https://github.com/xiaobocm/skyline';
 const SKYLINE_SUPPORT_EMAIL = 'support@sinoflare.com';
-const LANGUAGE_REPO_BASE = 'https://raw.githubusercontent.com/xiaobocm/skyline/main/language';
+const LANGUAGE_REPO_BASE = 'https://raw.githubusercontent.com/xiaobocm/skyline/main/language-packs';
 const LOCALE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 
 function languageStorageDir() {
@@ -1709,6 +1849,47 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
     } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
   };
 
+  const memoryDirectoryHandler = async (req, res) => {
+    try {
+      const method = (req.method || 'GET').toUpperCase();
+      if (method !== 'POST') { res.setHeader?.('allow', 'POST'); sendJson(res, 405, { ok: false, error: '只支持 POST' }); return; }
+  const body = await readJsonBody(req, 4096);
+      const op = body?.op;
+      const dir = extras.memory?.dir || resolveMemoryDir(readCurrentPrefs());
+      if (op === 'open') {
+        mkdirSync(dir, { recursive: true });
+        const { spawn } = await import('node:child_process');
+        const child = spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore', windowsHide: true });
+        child.unref();
+      } else if (op === 'set') {
+        const next = typeof body?.path === 'string' ? body.path.trim() : '';
+        if (next.length > 1024 || /[\x00-\x1f]/.test(next)) { sendJson(res, 400, { ok: false, error: 'Memory path is invalid or too long' }); return; }
+        if (!next) { sendJson(res, 400, { ok: false, error: 'Memory path cannot be empty; use default operation instead' }); return; }
+        const target = next;
+        if (target === extras.memory?.dir) { sendJson(res, 200, { ok: true, path: target, restartRequired: false }); return; }
+        mkdirSync(target, { recursive: true });
+        const defaultDir = defaultMemoryDir();
+        if (target !== defaultDir) writeFileSync(join(defaultDir, 'memory-location.json'), JSON.stringify({ path: target }, null, 2), 'utf8');
+        else { try { unlinkSync(join(defaultDir, 'memory-location.json')); } catch {} }
+        const replacement = extras.memory.relocate(target);
+        try { if (typeof extras.refreshDisplay === 'function') await extras.refreshDisplay(true); } catch {}
+        extras.setMemory?.(replacement);
+        sendJson(res, 200, { ok: true, path: replacement.dir, restartRequired: false });
+        return;
+      } else if (op === 'default') {
+        const defaultDir = defaultMemoryDir();
+        if (extras.memory?.dir === defaultDir) { sendJson(res, 200, { ok: true, path: defaultDir, restartRequired: false }); return; }
+        try { unlinkSync(join(defaultDir, 'memory-location.json')); } catch {}
+        const replacement = extras.memory.relocate(defaultDir);
+        try { if (typeof extras.refreshDisplay === 'function') await extras.refreshDisplay(true); } catch {}
+        extras.setMemory?.(replacement);
+        sendJson(res, 200, { ok: true, path: replacement.dir, restartRequired: false });
+        return;
+      } else { sendJson(res, 400, { ok: false, error: '未知操作' }); return; }
+      sendJson(res, 200, { ok: true, path: dir });
+    } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
+  };
+
   const wakeHandler = async (req, res) => {
     try {
       const method = (req.method || 'GET').toUpperCase();
@@ -1757,9 +1938,9 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
       try {
         const index = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/index.json`, 8000);
         const rawPacks = Array.isArray(index?.packs) ? index.packs : [];
-        const packs = rawPacks.map((p) => {
-          const id = String(p?.id || '');
-          return {
+          const packs = rawPacks.map((p) => {
+            const id = String(p?.id || '');
+            return {
             id,
             label: String(p?.label || p?.nativeLabel || p?.id || ''),
             nativeLabel: String(p?.nativeLabel || p?.label || p?.id || ''),
@@ -1767,7 +1948,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
             builtin: id === 'en' || id === 'zh',
             installed: id === 'en' || id === 'zh' || local.has(id),
           };
-        }).filter((p) => LOCALE_ID_RE.test(p.id));
+          }).filter((p) => LOCALE_ID_RE.test(p.id) && p.id !== 'en' && p.id !== 'zh');
         sendJson(res, 200, { ok: true, source: 'github', repo: SKYLINE_REPO_URL, packs });
       } catch (error) {
         sendJson(res, 200, {
@@ -1789,6 +1970,8 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
       const id = String(body?.id || '').trim();
       if (!LOCALE_ID_RE.test(id)) { sendJson(res, 400, { ok: false, error: 'invalid language pack id' }); return; }
       if (id === 'en' || id === 'zh') { sendJson(res, 400, { ok: false, error: 'built-in language pack' }); return; }
+      const catalogue = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/index.json`, 8000);
+      if (!Array.isArray(catalogue?.packs) || id === 'en' || id === 'zh' || !catalogue.packs.some((item) => String(item?.id || '') === id)) { sendJson(res, 404, { ok: false, error: 'language pack is not listed in the remote catalogue' }); return; }
       let pack;
       try { pack = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/${encodeURIComponent(id)}.json`, 10000); } catch (error) { sendJson(res, 502, { ok: false, error: String(error?.message || error) }); return; }
       const dictionary = pack && pack.dictionary && typeof pack.dictionary === 'object' && !Array.isArray(pack.dictionary) ? pack.dictionary : null;
@@ -1849,6 +2032,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
     { kind: 'exact', path: STATE_PATH, handler: stateHandler },
     { kind: 'exact', path: ACTIVATE_PATH, handler: activateHandler },
     { kind: 'exact', path: MEMORY_PATH, handler: memoryHandler },
+    { kind: 'exact', path: MEMORY_PATH + '/directory', handler: memoryDirectoryHandler },
     { kind: 'exact', path: WAKE_PATH, handler: wakeHandler },
     { kind: 'exact', path: MICS_PATH, handler: micsHandler },
     { kind: 'exact', path: LANGUAGE_PACKS_PATH, handler: languagePacksHandler },
@@ -1873,7 +2057,7 @@ export function apply(ctx, config = {}) {
   try { cleanupLegacyNexaSkills(); } catch {}
   const activity = new SkylineActivity();
   const computer = new Computer();
-  const memory = new SkylineMemory(memoryDir());
+  let memory = new SkylineMemory(resolveMemoryDir(readPrefs(config)));
   const bridge = { seq: 0, action: null, currentSessionId: '' };
   const approval = { pending: null, cleanup: null, seq: 0, seen: 0 };
   const island = new IslandService({
@@ -2050,14 +2234,18 @@ export function apply(ctx, config = {}) {
       x: Number(d && d.x) || 0, y: Number(d && d.y) || 0, width: Number(d && d.width) || 0, height: Number(d && d.height) || 0,
     })).filter((d) => d.width > 0 && d.height > 0).sort((a, b) => (a.x - b.x) || (a.y - b.y) || a.device.localeCompare(b.device));
     const primary = norm.find((d) => d.primary) || norm[0] || null;
-    const w = primary ? primary.width : Number(info && info.screenWidth) || 0;
-    const h = primary ? primary.height : Number(info && info.screenHeight) || 0;
+    const minX = norm.length ? Math.min(...norm.map((d) => d.x)) : Number(info?.screenX) || 0;
+    const minY = norm.length ? Math.min(...norm.map((d) => d.y)) : Number(info?.screenY) || 0;
+    const maxX = norm.length ? Math.max(...norm.map((d) => d.x + d.width)) : minX + (Number(info?.screenWidth) || 0);
+    const maxY = norm.length ? Math.max(...norm.map((d) => d.y + d.height)) : minY + (Number(info?.screenHeight) || 0);
+    const w = Math.max(0, maxX - minX);
+    const h = Math.max(0, maxY - minY);
     const key = norm.length
       ? norm.map((d) => `${d.primary ? 'P' : '-'}:${d.width}x${d.height}@${d.x},${d.y}:${d.device.replace(/^\\\\\.\\/, '')}`).join('|')
       : `virtual:${w}x${h}`;
     const devName = primary ? String(primary.device || '').replace(/^\\\\\.\\/, '') : '';
     const label = `${w}×${h}${norm.length > 1 ? ` · ${norm.length} 屏` : ''}${devName ? ' · ' + devName : ''}`;
-    return { key, label, width: w, height: h, count: norm.length || 1, displays: norm };
+    return { key, label, width: w, height: h, originX: minX, originY: minY, count: norm.length || 1, displays: norm };
   };
   const refreshDisplay = async (force = false) => {
     if (displayState.polling) return displayState;
@@ -2089,6 +2277,13 @@ export function apply(ctx, config = {}) {
       return row && row.request ? row.request : '';
     } catch { return ''; }
   };
+  const finishMemoryRoutine = (sessionId, success) => {
+    try {
+      const row = activity.snapshot().sessions?.find((item) => item?.id === sessionId);
+      if (row?.request) memory.finishRoutine(row.request, success);
+    } catch {}
+  };
+  activity.onTurnComplete = finishMemoryRoutine;
   /** Read the DeepSeek API key from DSH's credential store (fallback: environment). */
   const resolveSttKey = async () => {
     try { const own = readCurrentPrefs().sttApiKey; if (typeof own === 'string' && own.trim()) return own.trim(); } catch {}
@@ -2324,7 +2519,9 @@ export function apply(ctx, config = {}) {
   }, 500);
   warmTimer.unref?.();
   ctx.effect(() => () => clearTimeout(warmTimer), 'dsh-skyline: computer warm-up');
-  const detachActivity = attachActivity(ctx, activity, { onTurnBoundary: (type) => { if (type === 'turn/start') { try { memory.resetRoutine(); } catch {} } } });
+  const detachActivity = attachActivity(ctx, activity, { onTurnBoundary: (type) => {
+    if (type === 'turn/start') { try { memory.resetRoutine(); } catch {} }
+  } });
   ctx.effect(() => () => { try { detachActivity(); } catch {} }, 'dsh-skyline: activity listeners');
   seedRunningAgents(ctx, activity);
   // Catch agents that became ready slightly after this plugin was applied.
@@ -2353,10 +2550,8 @@ export function apply(ctx, config = {}) {
     }, 'dsh-skyline: reasoning prompt');
   });
 
-  // Computer-use tools: normal layer registers `skyline_computer`; Nexa layers load self-written external
-  // libraries as TOOL GROUPS — NexaLite: nexa_lite_screen / nexa_lite_action / nexa_lite_memory;
-  // NexaMax: nexa_max_screen / nexa_max_action / nexa_max_batch / nexa_max_memory.
-  // Only the active layer's tools are registered.
+  // Computer-use tools: shell workflow registers skyline_computer; visual workflow registers only
+  // screenshot/coordinate tools. Only the active workflow's tool set is registered.
   ctx.inject(['tools'], (child) => {
     child.effect(() => {
       let disposed = false;
@@ -2367,17 +2562,16 @@ export function apply(ctx, config = {}) {
         disposeActive = null;
       };
       const buildActive = (mode) => {
-        const base = { readPrefs: readCurrentPrefs, memory, getTask: currentTaskText };
-        if (mode === 'nexalite') return nexa_buildLiteTools(ctx, computer, base);
-        if (mode === 'nexamax') return nexa_buildMaxTools(ctx, computer, base);
+        const base = { readPrefs: readCurrentPrefs, get memory() { return memory; }, getTask: currentTaskText };
+        if (mode === 'visual') return nexa_buildMaxTools(ctx, computer, base);
         return [createComputerTool(ctx, computer, base)];
       };
       const sync = () => {
         if (disposed) return;
-        let mode = 'normal';
+        let mode = 'shell';
         try {
           const p = readCurrentPrefs();
-          mode = p.appMode === 'nexamax' ? 'nexamax' : p.appMode === 'nexalite' ? 'nexalite' : 'normal';
+          mode = p.computerMode === 'visual' ? 'visual' : 'shell';
         } catch {}
         if (mode === activeMode && disposeActive) return;
         disposeCurrent();
@@ -2411,7 +2605,7 @@ export function apply(ctx, config = {}) {
   ctx.inject(['webServer'], (owner) => {
     owner.effect(() => {
       const disposers = [];
-      for (const route of createRoutes(ctx, activity, readCurrentPrefs, { memory, wake, wakeInfo, island, bridge, refreshDisplay })) {
+      for (const route of createRoutes(ctx, activity, readCurrentPrefs, { get memory() { return memory; }, setMemory: (next) => { memory = next; }, wake, wakeInfo, island, bridge, refreshDisplay })) {
         try {
           const dispose = owner.webServer.register(route);
           if (typeof dispose === 'function') disposers.push(dispose);

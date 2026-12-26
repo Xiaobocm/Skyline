@@ -33,6 +33,8 @@ public static class SkylineNative
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, int dwRop);
+    [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int widthDest, int heightDest, IntPtr hdcSrc, int xSrc, int ySrc, int widthSrc, int heightSrc, int rop);
+    [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr hdc, int mode);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] static extern void mouse_event(uint dwFlags, uint dx, uint dy, int dwData, UIntPtr dwExtraInfo);
     [DllImport("user32.dll")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
@@ -74,6 +76,33 @@ public static class SkylineNative
         return VirtualScreen();
     }
 
+    private static void BuildSignature(Bitmap source, out string signature)
+    {
+        const int cellW = 16;
+        const int cellH = 9;
+        Rectangle rect = new Rectangle(0, 0, source.Width, source.Height);
+        BitmapData data = source.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            System.Text.StringBuilder sig = new System.Text.StringBuilder(512);
+            for (int gy = 0; gy < cellH; gy++)
+            {
+                int py = Math.Min(source.Height - 1, (int)(((double)gy + 0.5) * source.Height / cellH));
+                IntPtr row = IntPtr.Add(data.Scan0, py * data.Stride);
+                for (int gx = 0; gx < cellW; gx++)
+                {
+                    int px = Math.Min(source.Width - 1, (int)(((double)gx + 0.5) * source.Width / cellW));
+                    int offset = px * 3;
+                    int lum = (int)(0.299 * Marshal.ReadByte(row, offset + 2) + 0.587 * Marshal.ReadByte(row, offset + 1) + 0.114 * Marshal.ReadByte(row, offset));
+                    if (sig.Length > 0) sig.Append(',');
+                    sig.Append(lum);
+                }
+            }
+            signature = sig.ToString();
+        }
+        finally { source.UnlockBits(data); }
+    }
+
     private static int[] MapPoint(int x, int y)
     {
         int[] vs = VirtualScreen();
@@ -106,17 +135,27 @@ public static class SkylineNative
         width = vw;
         height = vh;
         scale = 1.0;
-        using (Bitmap full = new Bitmap(vw, vh, PixelFormat.Format24bppRgb))
+        double s = 1.0;
+        if (maxWidth > 0 && vw > maxWidth) s = Math.Min(s, (double)maxWidth / (double)vw);
+        if (maxHeight > 0 && vh > maxHeight) s = Math.Min(s, (double)maxHeight / (double)vh);
+        byte[] bytes = null;
+        signature = "";
+        for (int attempt = 0; attempt < 8; attempt++)
         {
-            using (Graphics g = Graphics.FromImage(full))
+            int w = Math.Max(1, (int)Math.Round((double)vw * s));
+            int h = Math.Max(1, (int)Math.Round((double)vh * s));
+            using (Bitmap captured = new Bitmap(w, h, PixelFormat.Format24bppRgb))
             {
+              using (Graphics g = Graphics.FromImage(captured))
+              {
                 IntPtr hdcDst = g.GetHdc();
                 IntPtr hdcSrc = GetDC(IntPtr.Zero);
                 try
                 {
                     const int SRCCOPY = 0x00CC0020;
                     const int CAPTUREBLT = 0x40000000;
-                    bool ok = BitBlt(hdcDst, 0, 0, vw, vh, hdcSrc, vx, vy, SRCCOPY | CAPTUREBLT);
+                    SetStretchBltMode(hdcDst, 4);
+                    bool ok = StretchBlt(hdcDst, 0, 0, w, h, hdcSrc, vx, vy, vw, vh, SRCCOPY | CAPTUREBLT);
                     if (!ok) throw new InvalidOperationException("desktop capture failed (BitBlt failed)");
                 }
                 finally
@@ -124,65 +163,26 @@ public static class SkylineNative
                     g.ReleaseHdc(hdcDst);
                     ReleaseDC(IntPtr.Zero, hdcSrc);
                 }
+              }
+                bytes = EncodeImage(captured, format, quality);
+              width = w;
+              height = h;
+              scale = (double)w / (double)vw;
+              if (maxBytes <= 0 || bytes.Length <= maxBytes || w <= 64 || h <= 64) {
+                BuildSignature(captured, out signature);
+                break;
+              }
+              double factor = Math.Sqrt((double)maxBytes / (double)bytes.Length) * 0.92;
+              if (factor > 0.9) factor = 0.9;
+              if (factor < 0.35) factor = 0.35;
+              s = s * factor;
             }
-
-            double s = 1.0;
-            if (maxWidth > 0 && vw > maxWidth) s = Math.Min(s, (double)maxWidth / (double)vw);
-            if (maxHeight > 0 && vh > maxHeight) s = Math.Min(s, (double)maxHeight / (double)vh);
-            byte[] bytes = null;
-            for (int attempt = 0; attempt < 8; attempt++)
-            {
-                int w = Math.Max(1, (int)Math.Round((double)vw * s));
-                int h = Math.Max(1, (int)Math.Round((double)vh * s));
-                if (w == vw && h == vh)
-                {
-                    bytes = EncodeImage(full, format, quality);
-                }
-                else
-                {
-                    using (Bitmap resized = new Bitmap(w, h, PixelFormat.Format24bppRgb))
-                    {
-                        using (Graphics og = Graphics.FromImage(resized))
-                        {
-                            og.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                            og.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                            og.SmoothingMode = SmoothingMode.HighQuality;
-                            og.DrawImage(full, new Rectangle(0, 0, w, h), 0, 0, vw, vh, GraphicsUnit.Pixel);
-                        }
-                        bytes = EncodeImage(resized, format, quality);
-                    }
-                }
-                width = w;
-                height = h;
-                scale = (double)w / (double)vw;
-                if (maxBytes <= 0 || bytes.Length <= maxBytes || w <= 64 || h <= 64) break;
-                double factor = Math.Sqrt((double)maxBytes / (double)bytes.Length) * 0.92;
-                if (factor > 0.9) factor = 0.9;
-                if (factor < 0.35) factor = 0.35;
-                s = s * factor;
-            }
-            lastScale = scale;
-            lastOriginX = vx;
-            lastOriginY = vy;
-            hasShot = true;
-            System.Text.StringBuilder sig = new System.Text.StringBuilder(512);
-            for (int gy = 0; gy < 9; gy++)
-            {
-                int py = (int)(((double)gy + 0.5) * vh / 9.0);
-                if (py >= vh) py = vh - 1;
-                for (int gx = 0; gx < 16; gx++)
-                {
-                    int px = (int)(((double)gx + 0.5) * vw / 16.0);
-                    if (px >= vw) px = vw - 1;
-                    Color c = full.GetPixel(px, py);
-                    int lum = (int)(0.299 * c.R + 0.587 * c.G + 0.114 * c.B);
-                    if (sig.Length > 0) sig.Append(',');
-                    sig.Append(lum);
-                }
-            }
-            signature = sig.ToString();
-            return Convert.ToBase64String(bytes);
         }
+        lastScale = scale;
+        lastOriginX = vx;
+        lastOriginY = vy;
+        hasShot = true;
+        return Convert.ToBase64String(bytes);
     }
 
     private static byte[] EncodePng(Bitmap bitmap)
@@ -241,13 +241,11 @@ public static class SkylineNative
         if (clicks > 4) clicks = 4;
         int[] p = MapPoint(x, y);
         SetCursorPos(p[0], p[1]);
-        Thread.Sleep(16);
         for (int i = 0; i < clicks; i++)
         {
             MouseButton(button, true);
-            Thread.Sleep(12);
             MouseButton(button, false);
-            if (i + 1 < clicks) Thread.Sleep(45);
+            if (i + 1 < clicks) Thread.Sleep(8);
         }
         return p;
     }
@@ -257,10 +255,8 @@ public static class SkylineNative
         int[] a = MapPoint(x1, y1);
         int[] b = MapPoint(x2, y2);
         SetCursorPos(a[0], a[1]);
-        Thread.Sleep(18);
         MouseButton(button, true);
-        Thread.Sleep(35);
-        int steps = 14;
+        int steps = 4;
         double dx = (double)(b[0] - a[0]);
         double dy = (double)(b[1] - a[1]);
         for (int i = 1; i <= steps; i++)
@@ -269,9 +265,7 @@ public static class SkylineNative
             int cx = a[0] + (int)Math.Round(dx * t);
             int cy = a[1] + (int)Math.Round(dy * t);
             SetCursorPos(cx, cy);
-            Thread.Sleep(8);
         }
-        Thread.Sleep(35);
         MouseButton(button, false);
         return new int[] { b[0], b[1] };
     }
@@ -283,7 +277,6 @@ public static class SkylineNative
         {
             mapped = MapPoint(x, y);
             SetCursorPos(mapped[0], mapped[1]);
-            Thread.Sleep(12);
         }
         int v = (int)Math.Round(-dy * 120.0);
         int h = (int)Math.Round(dx * 120.0);
@@ -390,9 +383,9 @@ public static class SkylineNative
         }
         for (int r = 0; r < repeat; r++)
         {
-            for (int i = 0; i < keys.Count; i++) { KeyEvent(keys[i], false); Thread.Sleep(8); }
-            for (int i = keys.Count - 1; i >= 0; i--) { KeyEvent(keys[i], true); Thread.Sleep(6); }
-            if (r + 1 < repeat) Thread.Sleep(20);
+            for (int i = 0; i < keys.Count; i++) KeyEvent(keys[i], false);
+            for (int i = keys.Count - 1; i >= 0; i--) KeyEvent(keys[i], true);
+            if (r + 1 < repeat) Thread.Sleep(4);
         }
     }
 
@@ -422,14 +415,11 @@ public static class SkylineNative
         try
         {
             KeyEvent(0x11, false);
-            Thread.Sleep(10);
             KeyEvent(0x56, false);
-            Thread.Sleep(10);
             KeyEvent(0x56, true);
-            Thread.Sleep(10);
             KeyEvent(0x11, true);
-            int wait = 90 + text.Length * 2;
-            if (wait > 420) wait = 420;
+            int wait = 5 + text.Length / 40;
+            if (wait > 80) wait = 80;
             Thread.Sleep(wait);
         }
         finally

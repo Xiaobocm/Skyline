@@ -104,7 +104,7 @@ window.__ModuleLoader__.load({
 			"sec.providers": "模型提供方",
 			"sec.providersHint": "内置的官方 DeepSeek 与自定义的 OpenAI / Anthropic / Gemini 兼容端点都在这里配置。密钥只保存在本机凭据库，界面只显示掩码。",
 			"sec.computer": "桌面操控",
-			"sec.computerDesc": "按应用层使用 skyline_computer、nexa_lite_* 或 nexa_max_*。",
+			"sec.computerDesc": "Shell 和纯视觉模式使用不同的桌面工具。",
 			"sec.computerHow": "",
 			"sec.computerTip": "仅支持 Windows 桌面会话。",
 			"lane.fast": "快答",
@@ -301,8 +301,8 @@ window.__ModuleLoader__.load({
 			"reason.singleHint": "当前智能体独立完成，不调用子智能体，最省 token。",
 			"reason.multiHint": "独立子任务并行交给多个子智能体，最后汇总；桌面仅主智能体操作。",
 			"reason.superHint": "主智能体拆分并指导多个子智能体，交叉校验后汇总；桌面仅主智能体操作。",
-			"sec.app": "应用层",
-			"sec.appHint": "选择桌面操控方式：内置工具或自写外部库工具组。",
+			"sec.app": "电脑操控方式",
+			"sec.appHint": "选择使用 Shell 工具还是纯视觉坐标操作。",
 			"app.normal": "普通",
 			"app.nexalite": "NexaLite",
 			"app.applied": "应用层已切换为",
@@ -455,7 +455,17 @@ window.__ModuleLoader__.load({
 			"footer.updateFailed": "检查更新失败：",
 			"footer.buildDate": "构建日期",
 			"footer.version": "版本信息",
-			"footer.support": "问题联系：support@sinoflare.com"
+			"footer.support": "问题联系：support@sinoflare.com",
+			"language.switcher": "Skyline language / 界面语言",
+			"computer.shell": "使用 Shell",
+			"computer.visual": "纯视觉坐标",
+			"computer.shellHint": "可配合 DSH 命令工具，也可操控桌面。",
+			"computer.visualHint": "只使用截图、鼠标和键盘坐标；不调用命令行。",
+			"mem.openFolder": "打开记忆文件夹",
+			"mem.chooseFolder": "更换文件夹",
+			"mem.defaultFolder": "恢复默认位置",
+			"mem.folderPrompt": "输入记忆文件夹的完整路径",
+			"mem.folderChanged": "记忆目录已切换；新目录不会自动搬移旧文件。"
 		};
 		const en = {
 			"nav": "Skyline",
@@ -475,7 +485,7 @@ window.__ModuleLoader__.load({
 			"sec.providers": "Model providers",
 			"sec.providersHint": "Configure the built-in official DeepSeek route and custom OpenAI / Anthropic / Gemini compatible endpoints here. Keys are stored in the local credential store and only shown masked.",
 			"sec.computer": "Desktop control",
-			"sec.computerDesc": "Uses skyline_computer, nexa_lite_* or nexa_max_* depending on the application layer.",
+			"sec.computerDesc": "Shell and visual-only modes use different desktop tools.",
 			"sec.computerHow": "",
 			"sec.computerTip": "Windows desktop session only.",
 			"lane.fast": "Fast",
@@ -672,8 +682,8 @@ window.__ModuleLoader__.load({
 			"reason.singleHint": "One agent does everything; no subagents, lowest token cost.",
 			"reason.multiHint": "Parallel subagents handle independent subtasks, then merge results; only the lead uses the desktop.",
 			"reason.superHint": "Lead agent splits work, directs multiple subagents, verifies and synthesizes; only the lead uses the desktop.",
-			"sec.app": "Application layer",
-			"sec.appHint": "Choose the desktop tool: built-in tool or a self-written external-library tool group.",
+			"sec.app": "Computer control mode",
+			"sec.appHint": "Choose Shell tools or visual-only coordinate control.",
 			"app.normal": "Normal",
 			"app.nexalite": "NexaLite",
 			"app.applied": "Application layer set to",
@@ -826,17 +836,27 @@ window.__ModuleLoader__.load({
 			"footer.updateFailed": "Update check failed: ",
 			"footer.buildDate": "Build date",
 			"footer.version": "Version",
-			"footer.support": "Support: support@sinoflare.com"
+			"footer.support": "Support: support@sinoflare.com",
+			"language.switcher": "Skyline language",
+			"computer.shell": "Shell workflow",
+			"computer.visual": "Visual-only control",
+			"computer.shellHint": "Use DSH command tools when available, and control the desktop when needed.",
+			"computer.visualHint": "Use screenshots and mouse/keyboard coordinates only; do not use a command line.",
+			"mem.openFolder": "Open memory folder",
+			"mem.chooseFolder": "Change folder",
+			"mem.defaultFolder": "Use default folder",
+			"mem.folderPrompt": "Enter the full path to the memory folder",
+			"mem.folderChanged": "Memory folder changed. Existing files were not moved."
 		};
 		/* @skyline-locales:end */
 
 		const ENTRY = "dsh-skyline";
 		const NS = "settings.dshSkyline";
 		const PI_AI_NS = "llm-pi-ai";
-		const APP_VERSION = "1.0.0.0";
-		const BUILD_DATE = "2026-12-22";
+		const APP_VERSION = "1.1.0.0";
+		const BUILD_DATE = "2026-12-24";
 		const REPO_URL = "https://github.com/xiaobocm/skyline";
-		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", appMode: "nexalite", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 5, watchIntervalMs: 300, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
+		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 120, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
 		const HOTKEYS = ["Ctrl+Alt+Space", "Ctrl+Alt+K", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+W", "F9"];
 		const POSITIONS = ["top-center", "top-left", "top-right", "bottom-center"];
 		const ACTIVE_STATES = ["thinking", "streaming", "tools", "waiting", "compacting", "retrying"];
@@ -942,6 +962,7 @@ window.__ModuleLoader__.load({
 				},
 				getMemory: () => getJson("/skyline/api/memory"),
 				memoryOp: (op, extra) => getJson("/skyline/api/memory", { op, ...(typeof extra === "string" ? { note: extra } : (extra && typeof extra === "object" ? extra : {})) }),
+				memoryDirectory: (op, path) => getJson("/skyline/api/memory/directory", { op, ...(path ? { path } : {}) }),
 				getWake: () => getJson("/skyline/api/wake"),
 				listMics: () => getJson("/skyline/api/mics"),
 				testWake: () => getJson("/skyline/api/wake", { op: "test" }),
@@ -1426,10 +1447,10 @@ window.__ModuleLoader__.load({
 
 		// ------------------------------------------------------------ Settings CSS
 		const settingsCss = `
-.sky-sec{max-width:880px;color:var(--dsw-alias-label-primary,#1f2328);display:flex;flex-direction:column;gap:14px;padding-bottom:24px;font-size:13px;line-height:1.55}
+.sky-sec{max-width:880px;color:var(--dsw-alias-label-primary,#1f2328);display:flex;flex-direction:column;gap:11px;padding-bottom:24px;font-size:13px;line-height:1.55}
 .sky-sec *{box-sizing:border-box}
 .sky-sec h2,.sky-sec h3,.sky-sec p{margin:0}
-.sky-sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sky-sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px}
 .sky-h2{font-size:20px;font-weight:650;letter-spacing:.01em}
 .sky-h3{font-size:14.5px;font-weight:620}
 .sky-lead{color:var(--dsw-alias-label-secondary,#5b6470);font-size:13px;line-height:1.65}
@@ -2172,9 +2193,11 @@ window.__ModuleLoader__.load({
 		}
 
 		function Section(props) {
-			const { t, useSkyline, useSessions, write, api, openComputer } = props;
+			const { t: baseT, useSkyline, useSessions, write, api, openComputer } = props;
 			const snap = useSkyline((v) => v);
 			const sessionsSnap = typeof useSessions === "function" ? useSessions((s) => s) : null;
+			const [uiLanguage, setUiLanguage] = useState(() => window.localStorage.getItem("skyline.locale") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en"));
+			const t = (key) => (uiLanguage === "zh" ? zh[key] : en[key]) || baseT(key);
 			const ready = !!snap && snap.status === "ready";
 			const v = (key) => ready && snap.value && snap.value[key] !== undefined && snap.value[key] !== null ? snap.value[key] : DEFAULTS[key];
 			const baseOf = (key) => snap && snap.base && typeof snap.base === "object" && snap.base[key] !== undefined ? snap.base[key] : DEFAULTS[key];
@@ -2449,7 +2472,7 @@ window.__ModuleLoader__.load({
 			};
 			const thinkLevel = ["short", "long", "max"].includes(v("thinkingLevel")) ? v("thinkingLevel") : "short";
 			const reasoningMode = ["single", "multi", "super"].includes(v("reasoningMode")) ? v("reasoningMode") : "single";
-			const appMode = ["normal", "nexalite", "nexamax"].includes(v("appMode")) ? v("appMode") : "nexalite";
+			const computerMode = v("computerMode") === "visual" ? "visual" : "shell";
 			return h("div", { className: "sky-sec" },
 				h("div", { className: "sky-sec-head" },
 					h("h2", { className: "sky-h2" }, t("title")),
@@ -2473,12 +2496,12 @@ window.__ModuleLoader__.load({
 						h("div", { className: "sky-flex", style: { alignItems: "center" } },
 							h("input", { key: "agents-" + Math.max(1, Math.min(128, Math.round(Number(v("maxAgents")) || 8))), className: "sky-input", type: "number", min: 1, max: 128, step: 1, style: { width: "92px" }, defaultValue: String(Math.max(1, Math.min(128, Math.round(Number(v("maxAgents")) || 8)))), disabled: !ready, "aria-label": t("reason.maxAgents"), onBlur: (e) => { const n = Math.max(1, Math.min(128, Math.round(Number(e.target.value) || 8))); e.target.value = String(n); if (n !== Number(v("maxAgents"))) setPref("maxAgents", n); }, onKeyDown: (e) => { if (e.key === "Enter") e.target.blur(); } }),
 							h("span", { className: "sky-note" }, "/ 128"))) : null),
-				// 2. Application layer
+				// 2. Computer workflow
 				h("div", { className: "sky-card" },
 					h("div", { className: "sky-card-title" }, h("h3", { className: "sky-h3" }, t("sec.app")), h("p", null, t("sec.appHint"))),
 					h("div", { className: "sky-seg", role: "radiogroup", "aria-label": t("sec.app") },
-						["normal", "nexalite", "nexamax"].map((m) => h("button", { key: m, type: "button", role: "radio", "aria-checked": appMode === m, disabled: !ready, onClick: () => { setPref("appMode", m); flashMsg(t("app.applied") + " " + t("app." + m), "ok"); } }, t("app." + m)))),
-					h("p", { className: "sky-note" }, t("app." + appMode + "Hint"))),
+						["shell", "visual"].map((m) => h("button", { key: m, type: "button", role: "radio", "aria-checked": computerMode === m, disabled: !ready, onClick: () => setPref("computerMode", m) }, t("computer." + m)))),
+					h("p", { className: "sky-note" }, t("computer." + computerMode + "Hint"))),
 				// 3. Dynamic island look & sound
 				h("div", { className: "sky-card" },
 					h("div", { className: "sky-card-title" }, h("h3", { className: "sky-h3" }, t("sec.island")), h("p", null, t("sec.islandHint"))),
@@ -2489,62 +2512,20 @@ window.__ModuleLoader__.load({
 								h("input", { type: "range", min: "0", max: "100", step: "1", value: glassDraft !== null ? glassDraft : Number(v("glassTransparency") ?? 60), disabled: !ready || v("liquidGlass") === false, "aria-label": t("island.transparency"), onChange: (e) => commitGlass(e.target.value) }),
 								h("span", { className: "sky-range-val" }, (glassDraft !== null ? glassDraft : Number(v("glassTransparency") ?? 60)) + "%"))),
 						h(Row, { label: t("island.sound"), hint: t("island.soundHint") }, h(Switch, { checked: v("islandSound") !== false, label: t("island.sound"), disabled: !ready, onChange: (next) => setPref("islandSound", next) })))),
-				// 4. Memory with monitor profiles, visualization and switching (collapsed by default)
+				// 4. Memory stays compact; detailed files live in the folder.
 				h("details", { className: "sky-card sky-fold" },
 					h("summary", null, h("span", null, t("sec.memory"))),
 					h("div", { className: "sky-fold-body" },
-					h("div", { className: "sky-flex" },
-						h("span", { className: "sky-grow sky-note" }, t("sec.memoryHint")),
-						h(Switch, { checked: v("memoryEnabled") !== false, label: t("sec.memory"), disabled: !ready, onChange: (next) => { setPref("memoryEnabled", next); window.setTimeout(loadMemory, 700); } })),
-					mem && mem.availability && !mem.availability.available ? h("div", { className: "sky-banner sky-banner--err" },
 						h("div", { className: "sky-flex" },
-							h("span", { className: "sky-grow" }, mem.availability.message || t("mem.unavailable")),
-							h("button", { type: "button", className: "sky-btn sky-btn--primary sky-btn--sm", disabled: memBusy || !ready, onClick: () => memOp("newProfile", { name: mem.display ? t("mem.displayPrefix") + mem.display.label : "" }, t("mem.created")) }, t("mem.newForDisplay")))) : null,
-					h("p", { className: "sky-note" },
-						t("mem.current") + "：" + (mem && mem.profileName ? "「" + mem.profileName + "」" : "—") +
-						(mem && mem.display ? " · " + t("mem.display") + "：" + mem.display.label : "") +
-						(mem && mem.availability && mem.availability.available ? " · " + t("mem.available") : "") +
-						(mem && mem.path ? " · " + mem.path : "")),
-					mem && Array.isArray(mem.profiles) && mem.profiles.length ? h("div", { className: "sky-prov-list" }, mem.profiles.map((p) => h("div", { key: p.id, className: "sky-prov", style: { padding: "10px 12px" } },
-						h("div", { className: "sky-prov-head" },
-							h("span", { className: "sky-prov-name" }, p.name),
-							p.active ? h(Badge, { tone: "accent" }, t("mem.activeBadge")) : null,
-							p.available ? null : h(Badge, { tone: "warn" }, t("mem.otherDisplay")),
-							h("span", { className: "sky-spacer" }),
-							p.active ? null : h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: memBusy || !ready, onClick: () => memOp("switchProfile", { profileId: p.id }, t("mem.switched")) }, t("mem.switch")),
-							h("button", { type: "button", className: "sky-btn sky-btn--sm sky-btn--danger", disabled: memBusy || !ready, onClick: () => memOp("deleteProfile", { profileId: p.id }, t("mem.deleted")) }, t("mem.delete"))),
-						h("div", { className: "sky-prov-detail" },
-							h("span", null, h("span", { className: "sky-dk" }, t("mem.display")), p.display && p.display.label ? p.display.label : "—"),
-							h("span", null, h("span", { className: "sky-dk" }, t("mem.total")), String(p.total || 0)),
-							h("span", null, h("span", { className: "sky-dk" }, t("mem.routinesCount")), String(p.routines || 0)))))) : null,
-					mem && Array.isArray(mem.appFiles) && mem.appFiles.length ? h("div", null,
-						h("p", { className: "sky-field-label" }, t("mem.appFiles")),
-						h("div", { className: "sky-prov-list" }, mem.appFiles.map((a) => h("div", { key: a.slug, className: "sky-prov", style: { padding: "8px 12px" } },
-							h("div", { className: "sky-prov-head" },
-								h("span", { className: "sky-prov-name" }, a.label),
-								h("span", { className: "sky-code" }, a.slug + ".json / .md"),
-								h("span", { className: "sky-dk" }, t("mem.total") + " " + (a.total || 0)),
-								h("span", { className: "sky-dk" }, t("mem.routinesCount") + " " + (a.routines || 0)),
-								h("span", { className: "sky-spacer" }),
-								h("button", { type: "button", className: "sky-btn sky-btn--sm sky-btn--danger", disabled: memBusy || !ready, onClick: () => memOp("clearApp", { slug: a.slug }, t("mem.appCleared")) }, t("mem.clearApp"))),
-							h("div", { className: "sky-note", style: { fontSize: "11px", wordBreak: "break-all" } }, a.mdPath || a.path || ""))))) : null,
-					mem && mem.summary ? h("div", { className: "sky-prov-detail" },
-						h("span", null, h("span", { className: "sky-dk" }, t("mem.total")), String(mem.summary.total || 0)),
-						h("span", null, h("span", { className: "sky-dk" }, t("mem.apps")), mem.summary.apps && mem.summary.apps.length ? mem.summary.apps.map((x) => x.name + "×" + x.n).join("、") : "—"),
-						h("span", null, h("span", { className: "sky-dk" }, t("mem.time")), (mem.summary.shotMs || 0) + " ms")) : null,
-					mem && mem.summary && mem.summary.coords && mem.summary.coords.length ? h("p", { className: "sky-note" }, t("mem.coords") + "：" + mem.summary.coords.map((c) => (c.app || t("mem.desktop")) + " " + c.action + "(" + c.x + "," + c.y + ") ×" + c.n).join(" · ")) : null,
-					h("div", null,
-						h("p", { className: "sky-field-label" }, t("mem.routines")),
-						mem && mem.summary && mem.summary.routines && mem.summary.routines.length
-							? h("div", { className: "sky-prov-list" }, mem.summary.routines.map((r, i) => h("div", { key: i, className: "sky-prov", style: { padding: "8px 12px" } },
-								h("div", { className: "sky-prov-head" }, h("span", { className: "sky-prov-name" }, "「" + r.task + "」"), h("span", { className: "sky-dk" }, "×" + r.count)),
-								h("div", { className: "sky-note", style: { fontFamily: "Consolas, monospace", fontSize: "11.5px", wordBreak: "break-word" } }, r.text))))
-							: h("p", { className: "sky-note" }, t("mem.noRoutines"))),
-					h("pre", { className: "sky-memmd" }, mem && mem.markdown ? mem.markdown : t("loading")),
-					h("div", { className: "sky-flex" },
-						h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: memBusy, onClick: () => { setMemBusy(true); loadMemory(); window.setTimeout(() => setMemBusy(false), 500); } }, t("refresh")),
-						h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: memBusy || !ready, onClick: () => memOp("newProfile", {}, t("mem.created")) }, t("mem.new")),
-						h("button", { type: "button", className: "sky-btn sky-btn--sm sky-btn--danger", disabled: memBusy || !mem, onClick: () => { setMemBusy(true); Promise.resolve().then(() => api.memoryOp("clear")).then((d) => { setMem(d); flashMsg(t("mem.cleared"), "ok"); }, (e) => flashMsg(t("mem.failed") + "：" + ((e && e.message) || e), "err")).finally(() => setMemBusy(false)); } }, t("mem.clear"))))),
+							h("span", { className: "sky-grow sky-note" }, t("sec.memoryHint")),
+							h(Switch, { checked: v("memoryEnabled") !== false, label: t("sec.memory"), disabled: !ready, onChange: (next) => { setPref("memoryEnabled", next); window.setTimeout(loadMemory, 700); } })),
+						h("p", { className: "sky-note", style: { wordBreak: "break-all" } }, mem && (mem.dir || mem.path) || ""),
+						h("div", { className: "sky-flex" },
+							h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: !ready || memBusy, onClick: () => Promise.resolve(api.memoryDirectory("open")).catch((e) => flashMsg(String(e.message || e), "err")) }, t("mem.openFolder")),
+							h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: !ready || memBusy, onClick: () => { const path = window.prompt(t("mem.folderPrompt"), mem && mem.dir || ""); if (path !== null && path.trim()) Promise.resolve(api.memoryDirectory("set", path.trim())).then((d) => { setMem(d); loadMemory(); flashMsg(t("mem.folderChanged"), "ok"); }, (e) => flashMsg(String(e.message || e), "err")); } }, t("mem.chooseFolder")),
+							h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: !ready || memBusy, onClick: () => Promise.resolve(api.memoryDirectory("default")).then((d) => { setMem(d); loadMemory(); }, (e) => flashMsg(String(e.message || e), "err")) }, t("mem.defaultFolder"))),
+						h("p", { className: "sky-note" }, mem && mem.profileName ? t("mem.current") + ": " + mem.profileName : t("mem.noRoutines")),
+						h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: memBusy, onClick: loadMemory }, t("refresh")))),
 				// 5. Observation mode + watch defaults (collapsed)
 				h("details", { className: "sky-card sky-fold" },
 					h("summary", null, h("span", null, t("sec.modes")), h("span", { className: "sky-note" }, t("sec.modesHint"))),
@@ -2628,6 +2609,8 @@ window.__ModuleLoader__.load({
 					h(Row, { label: t("pref.autoPin"), hint: t("pref.autoPinHint") }, h(Switch, { checked: v("autoPinComputerSessions") !== false, label: t("pref.autoPin"), disabled: !ready, onChange: (next) => setPref("autoPinComputerSessions", next) })))),
 				// 9. Language packs (downloaded directly from the GitHub repository)
 				h("div", { className: "sky-card" },
+					h(Row, { label: t("language.switcher"), hint: "English / 简体中文" }, h("div", { className: "sky-seg", role: "radiogroup", "aria-label": t("language.switcher") },
+						["en", "zh"].map((id) => h("button", { key: id, type: "button", role: "radio", "aria-checked": uiLanguage === id, onClick: () => { window.localStorage.setItem("skyline.locale", id); setUiLanguage(id); } }, id === "en" ? "English" : "简体中文")))),
 					h("div", { className: "sky-card-head" },
 						h("div", { className: "sky-card-title" }, h("h3", { className: "sky-h3" }, t("langPacks.title")), h("p", null, t("langPacks.hint"))),
 						h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: langPacks.loading, onClick: loadLanguagePacks }, langPacks.loading ? t("loading") : t("langPacks.refresh"))),
@@ -2639,7 +2622,7 @@ window.__ModuleLoader__.load({
 							h("div", { className: "sky-prov-head" },
 								h("span", { className: "sky-prov-name" }, p.label || p.nativeLabel || p.id),
 								h("span", { className: "sky-code" }, p.id),
-								p.builtin ? h(Badge, { tone: "accent" }, t("langPacks.builtin")) : (p.installed ? h(Badge, { tone: "ok" }, t("langPacks.installed")) : null),
+						p.builtin ? h(Badge, { tone: "accent" }, t("langPacks.builtin")) : (p.installed ? h(Badge, { tone: "ok" }, t("langPacks.installed")) : null),
 								h("span", { className: "sky-spacer" }),
 								p.builtin ? null : h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: !!langBusy, onClick: () => installLanguagePack(p.id, p.label || p.nativeLabel || p.id) }, langBusy === p.id ? t("langPacks.downloading") : (p.installed ? t("langPacks.redownload") : t("langPacks.download")))))))),
 				// Footer: credits, GitHub, update check, build info

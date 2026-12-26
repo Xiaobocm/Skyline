@@ -1,6 +1,6 @@
 {
   "name": "dsh-skyline",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Skyline — liquid-glass desktop island, computer use, voice input and multi-agent tooling for DeepSeek Harness.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -62,8 +62,10 @@
     "build:locales": "node scripts/build-locales.mjs",
     "check:locales": "node scripts/build-locales.mjs --check",
     "build:release": "node scripts/build-release.mjs",
+    "test:memory": "node scripts/test-memory.mjs",
+    "test:project-agents": "node scripts/benchmark-project-agents.mjs",
     "test:agents": "node scripts/benchmark-agents.mjs",
-    "check": "node --check src/host.js && node --check src/computer.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node scripts/build-locales.mjs --check",
+    "check": "node --check src/host.js && node --check src/computer.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node --check scripts/test-memory.mjs && node --check scripts/benchmark-project-agents.mjs && node scripts/build-locales.mjs --check && node scripts/test-memory.mjs",
     "build:zips": "node scripts/build-zips.mjs"
   },
   "dependencies": {
