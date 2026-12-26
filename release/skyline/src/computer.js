@@ -303,6 +303,37 @@ export class Computer {
     };
   }
 
+  /**
+   * Read only the 16×9 screen-change signature (no image encoding or transfer).
+   * @param {{maxWidth?: number, maxHeight?: number, signal?: AbortSignal, timeoutMs?: number}} [options]
+   */
+  async signature(options = {}) {
+    const data = await this.call('signature', {
+      maxWidth: options.maxWidth ?? 1280,
+      maxHeight: options.maxHeight ?? 800,
+    }, { signal: options.signal, timeoutMs: options.timeoutMs ?? 5000 });
+    let foreground = '';
+    if (typeof data.foregroundB64 === 'string' && data.foregroundB64) {
+      try { foreground = Buffer.from(data.foregroundB64, 'base64').toString('utf8'); } catch {}
+    }
+    let foregroundApp = '';
+    if (typeof data.foregroundAppB64 === 'string' && data.foregroundAppB64) {
+      try { foregroundApp = Buffer.from(data.foregroundAppB64, 'base64').toString('utf8'); } catch {}
+    }
+    return {
+      width: Number(data.width),
+      height: Number(data.height),
+      scale: Number(data.scale),
+      originalWidth: Number(data.originalWidth),
+      originalHeight: Number(data.originalHeight),
+      screenX: Number(data.screenX),
+      screenY: Number(data.screenY),
+      foreground,
+      foregroundApp,
+      signature: Array.isArray(data.signature) ? data.signature.map(Number) : [],
+    };
+  }
+
   /** Paste text into whatever currently owns keyboard focus. */
   typeText(text, options = {}) {
     return this.call('type', { textB64: Buffer.from(String(text), 'utf8').toString('base64') }, options);

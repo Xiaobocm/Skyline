@@ -1,20 +1,27 @@
-# Skyline 1.1.0.0 — Release Notes
+# Skyline 1.1.0.0beta — Release Notes
 
-**Release date:** 2026-12-24
+**Release date:** 2026-12-26
 
-**Version:** `1.1.0.0` (package `dsh-skyline@1.1.0`)
+**Version:** `1.1.0.0beta` (package `dsh-skyline@1.1.0-beta`)
 
 **Host:** DeepSeek Harness (DSH) `0.3.0-rc.4`
 
 **Platform:** Windows 10 / 11 desktop
 
-Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0 focuses on faster desktop actions, practical Memory controls and two explicit computer workflows.
+Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0beta focuses on faster desktop control, practical Memory controls and two explicit computer workflows.
 
 ## Highlights
 
+### 1.1.0.0beta performance update
+- Shell-mode screenshots moved from full-size 2560×1600 PNG to fast 1280×800 JPEG (quality 60), with PNG fallback when JPEG is unavailable. Visual-mode screenshots and watch frames were also reduced for faster transfer.
+- Watch and observe use a lightweight 16×9 signature-only sample when an image is not needed; unchanged observe calls return no image.
+- Watch default sampling is now 100 ms; intermediate sampling avoids image encoding and transfer, then returns one fresh final screenshot.
+- Text paste uses direct Win32 clipboard access instead of the slower Windows Forms wrapper and restores the previous clipboard text.
+- Local warm-worker sample: classic PNG screenshot ~246 ms vs fast JPEG ~89 ms; unchanged observe ~87 ms with no image; click ~3 ms, key ~2 ms and warm text paste ~17–18 ms. These are Skyline worker timings only, not end-to-end model latency.
+
 ### Faster desktop control
 - Reduced fixed desktop-worker waits for mouse, keyboard, scrolling and paste actions; shortened drag interpolation.
-- Faster screen-watch defaults: 120 ms sampling and a 3-second default observation window.
+- Faster screen-watch defaults: 100 ms sampling and a 3-second default observation window.
 - Lower visual-mode image encoding cost and larger fixed-action batches (up to 40 steps).
 - These changes reduce Skyline-side overhead; actual task time still depends on Windows, the target app, DSH tool latency and the selected model.
 
@@ -59,7 +66,7 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 
 ### Compact settings page
 - Shorter copy, collapsed advanced sections (Memory, Observation mode, Model channels, Desktop control) and clear primary cards.
-- Language-pack manager, **Check for updates**, footer with joint-development credit (SinoFlare × NexaCloud · Sky Project Team), version `1.1.0.0`, build date `2026-12-24` and support contact.
+- Language-pack manager, **Check for updates**, footer with joint-development credit (SinoFlare × NexaCloud · Sky Project Team), version `1.1.0.0beta`, build date `2026-12-26` and support contact.
 
 ### Release, documentation and licensing
 - `release/` package: installable plugin body, AI installation prompt and language packs.
@@ -71,13 +78,13 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 
 | Asset | Contents |
 |---|---|
-| `Skyline-1.1.0.0.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
-| `Skyline-1.1.0.0-plugin.zip` | DSH plugin body only (`skyline/`) |
-| `Skyline-1.1.0.0-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
+| `Skyline-1.1.0.0beta.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
+| `Skyline-1.1.0.0beta-plugin.zip` | DSH plugin body only (`skyline/`) |
+| `Skyline-1.1.0.0beta-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
 
 ## Installation
 
-1. Extract `Skyline-1.1.0.0.zip` (or `Skyline-1.1.0.0-plugin.zip`).
+1. Extract `Skyline-1.1.0.0beta.zip` (or `Skyline-1.1.0.0beta-plugin.zip`).
 2. Install the plugin body into a DSH profile:
 
    ```powershell

@@ -853,10 +853,10 @@ window.__ModuleLoader__.load({
 		const ENTRY = "dsh-skyline";
 		const NS = "settings.dshSkyline";
 		const PI_AI_NS = "llm-pi-ai";
-		const APP_VERSION = "1.1.0.0";
-		const BUILD_DATE = "2026-12-24";
+		const APP_VERSION = "1.1.0.0beta";
+		const BUILD_DATE = "2026-12-26";
 		const REPO_URL = "https://github.com/xiaobocm/skyline";
-		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 120, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
+		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 100, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
 		const HOTKEYS = ["Ctrl+Alt+Space", "Ctrl+Alt+K", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+W", "F9"];
 		const POSITIONS = ["top-center", "top-left", "top-right", "bottom-center"];
 		const ACTIVE_STATES = ["thinking", "streaming", "tools", "waiting", "compacting", "retrying"];
@@ -2536,7 +2536,7 @@ window.__ModuleLoader__.load({
 					h(Row, { label: t("pref.watchSeconds"), hint: t("pref.watchSecondsHint") },
 						h("select", { className: "sky-select", value: String(v("watchSeconds")), disabled: !ready, "aria-label": t("pref.watchSeconds"), onChange: (e) => setPref("watchSeconds", Number(e.target.value)) }, [3, 5, 8, 10, 15, 20, 30].map((n) => h("option", { key: n, value: String(n) }, n + " s")))),
 					h(Row, { label: t("pref.watchInterval"), hint: t("pref.watchIntervalHint") },
-						h("select", { className: "sky-select", value: String(v("watchIntervalMs")), disabled: !ready, "aria-label": t("pref.watchInterval"), onChange: (e) => setPref("watchIntervalMs", Number(e.target.value)) }, [150, 200, 300, 500, 800, 1200].map((n) => h("option", { key: n, value: String(n) }, n + " ms")))))),
+						h("select", { className: "sky-select", value: String(v("watchIntervalMs")), disabled: !ready, "aria-label": t("pref.watchInterval"), onChange: (e) => setPref("watchIntervalMs", Number(e.target.value)) }, [100, 120, 150, 200, 300, 500, 800, 1200].map((n) => h("option", { key: n, value: String(n) }, n + " ms")))))),
 				// 6. Wake & voice
 				h("div", { className: "sky-card" },
 					h("div", { className: "sky-card-title" }, h("h3", { className: "sky-h3" }, t("sec.wake")), h("p", null, t("sec.wakeHint"))),

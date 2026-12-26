@@ -6,8 +6,8 @@
 
 | | |
 |---|---|
-| **Version** | `1.1.0.0` |
-| **Build date** | 2026-12-24 |
+| **Version** | `1.1.0.0beta` |
+| **Build date** | 2026-12-26 |
 | **Plugin host** | DSH `0.3.0-rc.4` (pinned) |
 | **Platform** | Windows 10 / 11 desktop |
 | **License** | Source-available, non-commercial ([LICENSE](LICENSE)) |
@@ -93,7 +93,7 @@ Open **Account menu → Settings → Skyline**.
 | **Wake Skyline** | Wake, local voice wake, hotkey, engine, microphone, dictation and transcription settings. |
 | **Memory**, **Observation mode**, **Model channels**, **Desktop control** | Collapsed by default to keep the page compact; expand when needed. |
 | **Language packs** | Fetch the catalogue from GitHub and download a pack with one click. |
-| **Footer** | Credits, **Open project on GitHub**, **Check for updates**, version `1.1.0.0`, build date `2026-12-24`, and support contact. |
+| **Footer** | Credits, **Open project on GitHub**, **Check for updates**, version `1.1.0.0beta`, build date `2026-12-26`, and support contact. |
 
 ## Voice input during an active task
 
@@ -174,6 +174,7 @@ Large local-only assets (`vendor/`, `models/`) and DSH runtime data (`.dsh-home/
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — architecture, plugin APIs, adding tools and language packs, testing and release steps.
 - [dev_log/2026-12-22.md](dev_log/2026-12-22.md) — first release development log (简体中文).
 - [dev_log/2026-12-22-agent-scaling-test-report.md](dev_log/2026-12-22-agent-scaling-test-report.md) — English agent scaling test report.
+- [update_log/1_1_0_0_beta_1226_1.md](update_log/1_1_0_0_beta_1226_1.md) — 1.1.0.0beta faster desktop-control update.
 - [update_log/1_1_0_0_1224_1.md](update_log/1_1_0_0_1224_1.md) — 1.1.0.0 performance and workflow update.
 - [update_log/1_0_0_0_1222_1.md](update_log/1_0_0_0_1222_1.md) — original 1.0.0.0 release notes.
 

@@ -99,12 +99,13 @@ function main() {
     cpSync(join(EXTRA_LANG_SRC, name), join(extraDst, name));
   }
 
+  const updateLogSrc = join(ROOT, 'update_log');
   const updateLogDir = join(RELEASE, 'update_log');
   rmSync(updateLogDir, { recursive: true, force: true });
   mkdirSync(updateLogDir, { recursive: true });
-  const updateLogSource = join(ROOT, 'update_log', '1_1_0_0_1224_1.md');
-  if (!existsSync(updateLogSource)) fail('update_log/1_1_0_0_1224_1.md is missing');
-  cpSync(updateLogSource, join(updateLogDir, '1_1_0_0_1224_1.md'));
+  const updateLogs = existsSync(updateLogSrc) ? readdirSync(updateLogSrc).filter((name) => name.toLowerCase().endsWith('.md')) : [];
+  if (!updateLogs.length) fail('update_log has no Markdown logs');
+  for (const name of updateLogs) cpSync(join(updateLogSrc, name), join(updateLogDir, name));
 
   // 5. Install prompt and English release notes (also shipped inside the plugin body).
   const prompt = readFileSync(join(ROOT, 'docs', 'INSTALL_PROMPT.md'), 'utf8').trim() + '\n';
@@ -125,7 +126,7 @@ function main() {
   console.log(`[release] release/language-packs: optional catalogue and ${Math.max(0, readdirSync(EXTRA_LANG_SRC).filter((name) => name.endsWith('.json') && name !== 'index.json').length)} optional packs`);
   console.log('[release] release/PROMPT.md: written');
   console.log('[release] release/RELEASE_NOTES.md: written (also inside release/skyline)');
-  console.log('[release] release/update_log/1_1_0_0_1224_1.md: written');
+  console.log(`[release] release/update_log/${updateLogs.join(', ')}: written`);
   console.log('[release] next: npm run build:zips  -> release/Skyline-<version>*.zip');
 }
 

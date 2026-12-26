@@ -12,9 +12,9 @@
  * same runtime as a single all-in-one tool.
  *
  * Variants:
- *   classic — standard Skyline computer use (PNG 2560×1600, full actions in one tool).
- *   lite    — NexaLite tool group: JPEG 1920×1200, watch early return, short outputs, memory reuse.
- *   max     — NexaMax tool group: JPEG 2560×1600, observe diff, batch multi-step, watch early return, memory.
+ *   classic — standard Skyline computer use (fast JPEG 1280×800, full actions in one tool).
+ *   lite    — NexaLite tool group: fast JPEG 1280×800, watch early return, short outputs, memory reuse.
+ *   max     — NexaMax tool group: fast JPEG 1280×800, observe diff, batch multi-step, watch early return, memory.
  */
 import { delay } from '../src/computer.js';
 
@@ -38,16 +38,16 @@ const MAX_BATCH_STEPS = 40;
 
 const NEXA_PROFILES = {
   classic: {
-    shot: { w: 2560, h: 1600, format: 'png', quality: 82 },
-    watch: { w: 1920, h: 1200, format: 'png', quality: 80 },
+    shot: { w: 1280, h: 800, format: 'jpeg', quality: 60 },
+    watch: { w: 1024, h: 640, format: 'jpeg', quality: 54 },
   },
   lite: {
-    shot: { w: 1920, h: 1200, format: 'jpeg', quality: 82 },
-    watch: { w: 1600, h: 1000, format: 'jpeg', quality: 80 },
+    shot: { w: 1280, h: 800, format: 'jpeg', quality: 60 },
+    watch: { w: 1024, h: 640, format: 'jpeg', quality: 54 },
   },
   max: {
-    shot: { w: 1440, h: 900, format: 'jpeg', quality: 64 },
-    watch: { w: 1120, h: 700, format: 'jpeg', quality: 56 },
+    shot: { w: 1280, h: 800, format: 'jpeg', quality: 60 },
+    watch: { w: 1024, h: 640, format: 'jpeg', quality: 54 },
   },
 };
 
@@ -138,8 +138,8 @@ function nexa_outputDefinition() {
 
 function nexa_prefsSummary(prefs) {
   const p = prefs && typeof prefs === 'object' ? prefs : {};
-  const ws = Number.isFinite(Number(p.watchSeconds)) ? Number(p.watchSeconds) : 5;
-  const wi = Number.isFinite(Number(p.watchIntervalMs)) ? Number(p.watchIntervalMs) : 120;
+  const ws = Number.isFinite(Number(p.watchSeconds)) ? Number(p.watchSeconds) : 3;
+  const wi = Number.isFinite(Number(p.watchIntervalMs)) ? Number(p.watchIntervalMs) : 100;
   return { p, ws, wi };
 }
 
@@ -149,7 +149,7 @@ function nexa_buildClassicDescription(prefs, toolName) {
   const lines = [];
   lines.push('操控这台 Windows 电脑的真实桌面（截图、鼠标、键盘）。这是你唯一的电脑操控工具，直接看向屏幕并操作任意应用。');
   lines.push('action 取值：');
-  lines.push('- screenshot：截取整个虚拟桌面（所有显示器）并返回 PNG 图片。后续所有坐标都按这张图片的像素 (x, y) 给出，工具会自动换算；图片被缩小时换算系数已内置，无需自己乘系数。');
+  lines.push(`- screenshot：截取整个虚拟桌面（所有显示器）并返回 ${NEXA_PROFILES.classic.shot.w}×${NEXA_PROFILES.classic.shot.h} 快速 JPEG 图片（部署不接受 JPEG 时自动回退 PNG）。后续所有坐标都按这张图片的像素 (x, y) 给出，工具会自动换算；图片被缩小时换算系数已内置，无需自己乘系数。`);
   lines.push('- click / double_click / right_click：单击 / 双击 / 右键单击图片坐标 (x, y)。');
   lines.push('- move：把鼠标移动到 (x, y)。');
   lines.push('- drag：按住鼠标从 (x, y) 拖动到 (x2, y2)，button 可选 left/right/middle（默认 left）。');
@@ -157,7 +157,7 @@ function nexa_buildClassicDescription(prefs, toolName) {
   lines.push('- type：在当前键盘焦点处输入 text（支持中文、换行、符号；通过剪贴板粘贴实现）。输入前先用 click 点中目标输入框。');
   lines.push('- key：按一次组合键，如 Enter、Tab、Esc、Backspace、Delete、Up/Down/Left/Right、Home、End、PageUp、PageDown、F2、Ctrl+A、Ctrl+C、Ctrl+V、Ctrl+Z、Ctrl+S、Alt+Tab、Alt+F4、Win+R；repeat 可重复 1-30 次。');
   lines.push('- wait：等待 ms 毫秒（0-10000），用于等页面加载或动画结束。');
-  lines.push('- watch（盯屏）：在 seconds 秒（1-30，默认 5；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（150-2000，默认 300）自动采样屏幕，只有画面发生明显变化才记为一次变化；一旦检测到变化并稳定约 0.25 秒就会立即提前返回最新画面与变化时间线，最长等待 seconds 秒。比连续多次 screenshot 省 token、省时间。');
+  lines.push(`- watch（盯屏）：在 seconds 秒（1-30，默认 ${ws}；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（100-2000，默认 ${wi}）自动采样屏幕，只有画面发生明显变化才记为一次变化；采样只读画面签名、不传图，变化稳定约 0.18 秒立即提前返回最新画面与变化时间线，最长等待 seconds 秒。比连续多次 screenshot 省 token、省时间。`);
   lines.push('- memory（记忆）：command=show 返回当前显示器的应用记忆与任务套路（常用应用、点击区域、耗时、坐标）；command=note 附加一条备注（note=文字）；command=clear 清空当前显示器记忆。');
   lines.push('建议节奏：先看记忆、直接操作已知位置；需要确认或等待变化时用 watch；只有首次进入陌生界面才 screenshot。坐标要落在目标控件中心；输入文字或快捷键前确认焦点窗口。');
   lines.push(`当前偏好：watch 默认 ${ws} 秒、每 ${wi} ms 采样一次（显式传入 seconds / intervalMs 可覆盖）。`);
@@ -190,11 +190,11 @@ function nexa_toolDescriptions(prefs, variant) {
   const continuousScreen = `【连续执行 · 高速电脑操控】收到任务后连续调用 ${lib} 工具组推进到完成，不要每完成一步就停下来汇报或请求确认；桌面上同一时刻只有你（主智能体）操作鼠标键盘。`;
 
   const screen = [
-    `【${lib} 自写外部库 · ${prefix}_screen】观察这台 Windows 电脑的真实桌面（截图${isMax ? ' / 智能观察' : ''} / 等待变化）。${lib} 是当前应用层的外部库工具组（${group}）；不要调用 ${forbid}，也不要读取 computer-use 技能文档。`,
+    `【${lib} 自写外部库 · ${prefix}_screen】观察这台 Windows 电脑的真实桌面（截图${isMax ? ' / 智能观察' : ''} / 等待变化）。${lib} 是当前电脑操控方式的外部库工具组（${group}）；不要调用 ${forbid}，也不要读取 computer-use 技能文档。`,
     'action 取值：',
-    `- screenshot：截取整个虚拟桌面（所有显示器）并返回图片（${isMax ? '2560×1600 JPEG 高清画面' : '1920×1200 JPEG 高速画面'}）。${coordRule}`,
-    ...(isMax ? ['- observe：截取一帧并与上次观察比较；画面有明显变化（或首次 / force=true）时返回图片与变化区域，没有明显变化时只返回文字、不重复传图，节省 token；适合确认上一步操作是否生效。'] : []),
-    '- watch（盯屏）：在 seconds 秒（1-30，默认最多 3；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（150-2000，默认 300）自动采样屏幕，只有画面明显变化才记为一次变化；一旦检测到变化并稳定约 0.25 秒就会立即提前返回最新画面与变化时间线，最长等待 seconds 秒。',
+    `- screenshot：截取整个虚拟桌面（所有显示器）并返回快速 JPEG 图片（${NEXA_PROFILES[variant].shot.w}×${NEXA_PROFILES[variant].shot.h}，部署不支持 JPEG 时自动回退 PNG）。${coordRule}`,
+    ...(isMax ? ['- observe：先读取画面签名与上次观察比较；只有画面有明显变化（或首次 / force=true）才截图返回图片与变化区域，没有变化时只返回文字、不传图，节省 token 与时间。'] : []),
+    `- watch（盯屏）：在 seconds 秒（1-30，默认最多 ${Math.min(3, ws)}；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（100-2000，默认 ${wi}）自动采样屏幕，采样只读画面签名、不传图；只有画面明显变化才记为一次变化，变化稳定约 0.18 秒立即提前返回最新画面与变化时间线，最长等待 seconds 秒。`,
     `配套工具：鼠标键盘操作用 \`${prefix}_action\`${isMax ? `，连续多步用 \`${prefix}_batch\`` : ''}，记忆用 \`${prefix}_memory\`。`,
     `当前偏好：watch 默认最多 ${Math.min(3, ws)} 秒、每 ${wi} ms 采样一次（显式传 seconds / intervalMs 可覆盖）。`,
     captureNote,
@@ -461,27 +461,39 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     return { score, region: score ? nexa_regionName(nx, ny) : '' };
   }
 
-  /** NexaMax observe: transfer a fresh screenshot only when the screen changed (or first call / force). */
+  /** Signature-only sampling when the desktop worker supports it; falls back to a full capture for compatibility. */
+  async function screenSignature(spec, signal) {
+    if (typeof computer.signature === 'function') {
+      const sample = await computer.signature({ maxWidth: spec.w, maxHeight: spec.h, signal });
+      if (sample && Array.isArray(sample.signature) && sample.signature.length) return sample;
+    }
+    const shot = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: 4 * 1024 * 1024, signal, format: spec.format, quality: spec.quality });
+    noteShot(shot);
+    return shot;
+  }
+
+  /** NexaMax observe: transfer a screenshot only when the screen changed (or first call / force). */
   async function runObserve(args, signal) {
     if (variant !== 'max') throw new Error('observe 仅 NexaMax（nexa_max_screen）支持');
-    const { shot, budget } = await capture(signal, profile.shot);
-    const sig = Array.isArray(shot.signature) && shot.signature.length ? shot.signature.slice() : null;
+    const sample = await screenSignature(profile.shot, signal);
+    const sig = Array.isArray(sample?.signature) && sample.signature.length ? sample.signature.slice() : null;
     const prevSig = state.sig;
     const diff = prevSig && sig ? sigDiff(prevSig, sig) : { score: 8, region: '画面' };
     const force = args.force === true;
     const changed = force || !prevSig || diff.score >= 8;
     if (!changed) {
-      const fg = nexa_clip(shot.foreground, 80);
+      const fg = nexa_clip(sample?.foreground || '', 80);
       const tail = fg ? `；当前前台窗口：${fg}` : '';
       return {
         type: 'action',
-        message: `NexaMax observe：画面与上次观察相比没有明显变化${tail}。已跳过重复传图以节省 token；如需强制查看可传 force=true。`,
-        scale: Math.round(shot.scale * 10000) / 10000,
-        screenWidth: shot.originalWidth,
-        screenHeight: shot.originalHeight,
+        message: `NexaMax observe：画面与上次观察相比没有明显变化${tail}。已跳过截图传图以节省 token 与时间；如需强制查看可传 force=true。`,
+        scale: Math.round(Number(sample?.scale || 1) * 10000) / 10000,
+        screenWidth: Number(sample?.originalWidth || 0),
+        screenHeight: Number(sample?.originalHeight || 0),
       };
     }
-    if (sig) state.sig = sig;
+    const { shot, budget } = await capture(signal, profile.shot);
+    noteSig(shot);
     const lead = !prevSig
       ? ['NexaMax observe：首次观察，返回当前画面。']
       : (diff.score < 8
@@ -490,37 +502,42 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     return shotResult(shot, budget, lead);
   }
 
-  /** Watch the screen: sample frames, only keep meaningful changes, return as soon as the changed screen settles. */
+  /** Watch the screen: sample cheap signatures, only keep meaningful changes, return as soon as the changed screen settles. */
   async function runWatch(args, signal) {
     const wp = (() => { try { return readPrefsFn(); } catch { return {}; } })();
-    const watchFallback = variant === 'classic' ? (Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 5) : Math.min(3, Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 3);
+    const watchFallback = variant === 'classic' ? (Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 3) : Math.min(3, Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 3);
     const seconds = Math.max(1, Math.min(MAX_WATCH_SECONDS, Math.round(nexa_argNumber(args, 'seconds', { required: false, fallback: watchFallback }))));
-    const interval = Math.max(100, Math.min(2000, Math.round(nexa_argNumber(args, 'intervalMs', { required: false, fallback: Number.isFinite(Number(wp.watchIntervalMs)) ? Number(wp.watchIntervalMs) : 120 }))));
+    const interval = Math.max(100, Math.min(2000, Math.round(nexa_argNumber(args, 'intervalMs', { required: false, fallback: Number.isFinite(Number(wp.watchIntervalMs)) ? Number(wp.watchIntervalMs) : 100 }))));
     const { attachments, byteCap, maxBytes, allowPng, allowJpeg } = imageBudget();
     const spec = profile.watch;
     const fmt = pickFormat(spec, { allowPng, allowJpeg });
     const started = Date.now();
     const deadline = started + seconds * 1000;
-    let last = null, prevSig = null, changes = 0, samples = 0, lastChangeAt = 0, lastRegion = '', stableSince = 0;
+    let prevSig = null, changes = 0, samples = 0, lastChangeAt = 0, lastRegion = '', stableSince = 0;
     while (true) {
       if (signal?.aborted) throw new Error('操作已取消（aborted）');
-      const shot = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: Math.min(maxBytes, 4 * 1024 * 1024), signal, format: fmt.format, quality: fmt.quality });
-      noteShot(shot);
+      const sampleStarted = Date.now();
+      const sample = await screenSignature(spec, signal);
+      const sig = Array.isArray(sample?.signature) && sample.signature.length ? sample.signature : null;
       samples += 1;
       const now = Date.now();
-      if (!last) { last = shot; prevSig = shot.signature; }
-      else {
-        const diff = sigDiff(prevSig, shot.signature);
+      if (!prevSig) {
+        if (sig) prevSig = sig.slice();
+      } else if (sig) {
+        const diff = sigDiff(prevSig, sig);
         if (diff.score >= 8) {
-          changes += 1; lastChangeAt = now; lastRegion = diff.region; last = shot; prevSig = shot.signature; stableSince = now;
+          changes += 1; lastChangeAt = now; lastRegion = diff.region; prevSig = sig.slice(); stableSince = now;
         } else if (changes > 0 && stableSince > 0 && now - stableSince >= 180) {
           // A meaningful change was detected and the screen has settled: return early instead of waiting out the whole window.
           break;
         }
       }
-      if (now + interval + 60 > deadline) break;
-      await delay(interval, signal);
+      const wait = Math.max(0, interval - (now - sampleStarted));
+      if (now + wait + 60 > deadline) break;
+      await delay(wait, signal);
     }
+    const last = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: Math.min(maxBytes, 4 * 1024 * 1024), signal, format: fmt.format, quality: fmt.quality });
+    noteShot(last);
     noteSig(last);
     const image = await attachShot(last, attachments, byteCap);
     const elapsed = (Date.now() - started) / 1000;

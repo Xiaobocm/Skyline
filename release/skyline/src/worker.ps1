@@ -43,6 +43,16 @@ public static class SkylineNative
     [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hWnd);
     [DllImport("user32.dll")] static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr hWndNewOwner);
+    [DllImport("user32.dll")] static extern bool CloseClipboard();
+    [DllImport("user32.dll")] static extern bool EmptyClipboard();
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint uFormat);
+    [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+    [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr hMem);
+    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr hMem);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr hMem);
 
     private static double lastScale = 1.0;
     private static int lastOriginX = 0;
@@ -76,15 +86,15 @@ public static class SkylineNative
         return VirtualScreen();
     }
 
-    private static void BuildSignature(Bitmap source, out string signature)
+    private static int[] ReadLuma(Bitmap source)
     {
         const int cellW = 16;
         const int cellH = 9;
+        int[] lum = new int[cellW * cellH];
         Rectangle rect = new Rectangle(0, 0, source.Width, source.Height);
         BitmapData data = source.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
         try
         {
-            System.Text.StringBuilder sig = new System.Text.StringBuilder(512);
             for (int gy = 0; gy < cellH; gy++)
             {
                 int py = Math.Min(source.Height - 1, (int)(((double)gy + 0.5) * source.Height / cellH));
@@ -93,14 +103,74 @@ public static class SkylineNative
                 {
                     int px = Math.Min(source.Width - 1, (int)(((double)gx + 0.5) * source.Width / cellW));
                     int offset = px * 3;
-                    int lum = (int)(0.299 * Marshal.ReadByte(row, offset + 2) + 0.587 * Marshal.ReadByte(row, offset + 1) + 0.114 * Marshal.ReadByte(row, offset));
-                    if (sig.Length > 0) sig.Append(',');
-                    sig.Append(lum);
+                    lum[gy * cellW + gx] = (int)(0.299 * Marshal.ReadByte(row, offset + 2) + 0.587 * Marshal.ReadByte(row, offset + 1) + 0.114 * Marshal.ReadByte(row, offset));
                 }
             }
-            signature = sig.ToString();
         }
         finally { source.UnlockBits(data); }
+        return lum;
+    }
+
+    private static string LumaToString(int[] values)
+    {
+        System.Text.StringBuilder sig = new System.Text.StringBuilder(512);
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (i > 0) sig.Append(',');
+            sig.Append(values[i]);
+        }
+        return sig.ToString();
+    }
+
+    private static Bitmap CaptureDesktop(int w, int h)
+    {
+        int[] vs = VirtualScreen();
+        Bitmap captured = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        try
+        {
+            using (Graphics g = Graphics.FromImage(captured))
+            {
+                IntPtr hdcDst = g.GetHdc();
+                IntPtr hdcSrc = GetDC(IntPtr.Zero);
+                try
+                {
+                    SetStretchBltMode(hdcDst, 4);
+                    bool ok = StretchBlt(hdcDst, 0, 0, w, h, hdcSrc, vs[0], vs[1], vs[2], vs[3], 0x00CC0020 | 0x40000000);
+                    if (!ok) throw new InvalidOperationException("desktop capture failed (BitBlt failed)");
+                }
+                finally
+                {
+                    g.ReleaseHdc(hdcDst);
+                    ReleaseDC(IntPtr.Zero, hdcSrc);
+                }
+            }
+            return captured;
+        }
+        catch
+        {
+            captured.Dispose();
+            throw;
+        }
+    }
+
+    public static int[] Signature(int maxWidth, int maxHeight, out int width, out int height, out double scale, out int originalWidth, out int originalHeight, out int screenX, out int screenY)
+    {
+        int[] vs = VirtualScreen();
+        int vx = vs[0], vy = vs[1], vw = vs[2], vh = vs[3];
+        screenX = vx;
+        screenY = vy;
+        originalWidth = vw;
+        originalHeight = vh;
+        double s = 1.0;
+        if (maxWidth > 0 && vw > maxWidth) s = Math.Min(s, (double)maxWidth / (double)vw);
+        if (maxHeight > 0 && vh > maxHeight) s = Math.Min(s, (double)maxHeight / (double)vh);
+        width = Math.Max(1, (int)Math.Round((double)vw * s));
+        height = Math.Max(1, (int)Math.Round((double)vh * s));
+        scale = (double)width / (double)vw;
+        using (Bitmap captured = CaptureDesktop(width, height))
+        {
+            return ReadLuma(captured);
+        }
     }
 
     private static int[] MapPoint(int x, int y)
@@ -144,38 +214,21 @@ public static class SkylineNative
         {
             int w = Math.Max(1, (int)Math.Round((double)vw * s));
             int h = Math.Max(1, (int)Math.Round((double)vh * s));
-            using (Bitmap captured = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+            using (Bitmap captured = CaptureDesktop(w, h))
             {
-              using (Graphics g = Graphics.FromImage(captured))
-              {
-                IntPtr hdcDst = g.GetHdc();
-                IntPtr hdcSrc = GetDC(IntPtr.Zero);
-                try
-                {
-                    const int SRCCOPY = 0x00CC0020;
-                    const int CAPTUREBLT = 0x40000000;
-                    SetStretchBltMode(hdcDst, 4);
-                    bool ok = StretchBlt(hdcDst, 0, 0, w, h, hdcSrc, vx, vy, vw, vh, SRCCOPY | CAPTUREBLT);
-                    if (!ok) throw new InvalidOperationException("desktop capture failed (BitBlt failed)");
-                }
-                finally
-                {
-                    g.ReleaseHdc(hdcDst);
-                    ReleaseDC(IntPtr.Zero, hdcSrc);
-                }
-              }
                 bytes = EncodeImage(captured, format, quality);
-              width = w;
-              height = h;
-              scale = (double)w / (double)vw;
-              if (maxBytes <= 0 || bytes.Length <= maxBytes || w <= 64 || h <= 64) {
-                BuildSignature(captured, out signature);
-                break;
-              }
-              double factor = Math.Sqrt((double)maxBytes / (double)bytes.Length) * 0.92;
-              if (factor > 0.9) factor = 0.9;
-              if (factor < 0.35) factor = 0.35;
-              s = s * factor;
+                width = w;
+                height = h;
+                scale = (double)w / (double)vw;
+                if (maxBytes <= 0 || bytes.Length <= maxBytes || w <= 64 || h <= 64)
+                {
+                    signature = LumaToString(ReadLuma(captured));
+                    break;
+                }
+                double factor = Math.Sqrt((double)maxBytes / (double)bytes.Length) * 0.92;
+                if (factor > 0.9) factor = 0.9;
+                if (factor < 0.35) factor = 0.35;
+                s = s * factor;
             }
         }
         lastScale = scale;
@@ -389,28 +442,57 @@ public static class SkylineNative
         }
     }
 
-    private static void SetClipboardText(string text)
+    private const uint CF_UNICODETEXT = 13;
+
+    private static bool TryOpenClipboard()
     {
-        Exception last = null;
         for (int i = 0; i < 8; i++)
         {
-            try { Clipboard.SetText(text); return; }
-            catch (Exception e) { last = e; Thread.Sleep(70); }
+            if (OpenClipboard(IntPtr.Zero)) return true;
+            Thread.Sleep(20);
         }
-        throw new InvalidOperationException("clipboard is busy: " + (last != null ? last.Message : "unknown error"));
+        return false;
+    }
+
+    private static string GetClipboardText()
+    {
+        if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return null;
+        if (!TryOpenClipboard()) return null;
+        try
+        {
+            IntPtr h = GetClipboardData(CF_UNICODETEXT);
+            if (h == IntPtr.Zero) return null;
+            IntPtr p = GlobalLock(h);
+            if (p == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUni(p); }
+            finally { GlobalUnlock(h); }
+        }
+        finally { CloseClipboard(); }
+    }
+
+    private static void SetClipboardText(string text)
+    {
+        byte[] bytes = Encoding.Unicode.GetBytes((text ?? "") + "\0");
+        if (!TryOpenClipboard()) throw new InvalidOperationException("clipboard is busy");
+        try
+        {
+            if (!EmptyClipboard()) throw new InvalidOperationException("cannot clear clipboard");
+            IntPtr h = GlobalAlloc(0x0002u, (UIntPtr)bytes.Length);
+            if (h == IntPtr.Zero) throw new OutOfMemoryException("cannot allocate clipboard data");
+            IntPtr p = GlobalLock(h);
+            if (p == IntPtr.Zero) { GlobalFree(h); throw new InvalidOperationException("cannot lock clipboard data"); }
+            try { Marshal.Copy(bytes, 0, p, bytes.Length); }
+            finally { GlobalUnlock(h); }
+            if (SetClipboardData(CF_UNICODETEXT, h) == IntPtr.Zero) { GlobalFree(h); throw new InvalidOperationException("cannot set clipboard data"); }
+        }
+        finally { CloseClipboard(); }
     }
 
     public static int TypeText(string text)
     {
         if (text == null || text.Length == 0) throw new ArgumentException("text is empty");
-        bool hadText = false;
         string previous = null;
-        try
-        {
-            hadText = Clipboard.ContainsText();
-            if (hadText) previous = Clipboard.GetText();
-        }
-        catch { hadText = false; previous = null; }
+        try { previous = GetClipboardText(); } catch { previous = null; }
         SetClipboardText(text);
         try
         {
@@ -424,7 +506,7 @@ public static class SkylineNative
         }
         finally
         {
-            if (hadText && previous != null && previous.Length > 0 && previous != text)
+            if (previous != null && previous != text)
             {
                 try { SetClipboardText(previous); } catch { }
             }
@@ -540,6 +622,19 @@ while ($true) {
         $sc = $scale.ToString([Globalization.CultureInfo]::InvariantCulture)
         Write-Line ($mark + '{"type":"result","id":' + $id + ',"ok":true,"data":{"base64":"' + $b64 + '","width":' + $w + ',"height":' + $h + ',"scale":' + $sc + ',"originalWidth":' + $ow + ',"originalHeight":' + $oh + ',"screenX":' + $ox + ',"screenY":' + $oy + ',"foregroundB64":"' + $fgB64 + '","foregroundAppB64":"' + $appB64 + '","signature":[' + $sig + ']}}')
         continue
+      }
+      'signature' {
+        $maxWidth = To-Int (Get-Arg $a 'maxWidth' 1280) 'maxWidth'
+        $maxHeight = To-Int (Get-Arg $a 'maxHeight' 800) 'maxHeight'
+        $w = 0; $h = 0; $scale = 1.0; $ow = 0; $oh = 0; $ox = 0; $oy = 0
+        $sig = [SkylineNative]::Signature($maxWidth, $maxHeight, [ref]$w, [ref]$h, [ref]$scale, [ref]$ow, [ref]$oh, [ref]$ox, [ref]$oy)
+        $fg = [SkylineNative]::ForegroundTitle()
+        $fgB64 = ''
+        if ($fg.Length -gt 0) { $fgB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($fg)) }
+        $app = [SkylineNative]::ForegroundApp()
+        $appB64 = ''
+        if ($app.Length -gt 0) { $appB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($app)) }
+        $result = [ordered]@{ signature = @($sig); width = $w; height = $h; scale = $scale; originalWidth = $ow; originalHeight = $oh; screenX = $ox; screenY = $oy; foregroundB64 = $fgB64; foregroundAppB64 = $appB64 }
       }
       'move' {
         $x = To-Int (Get-Arg $a 'x') 'x'

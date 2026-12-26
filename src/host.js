@@ -57,7 +57,7 @@ export const DEFAULT_PREFS = Object.freeze({
   voiceWake: true,
   hotkey: 'Ctrl+Alt+Space',
   watchSeconds: 3,
-  watchIntervalMs: 120,
+  watchIntervalMs: 100,
   islandDurationMs: 5600,
   capsuleShowElapsed: true,
   capsuleShowSessions: true,
@@ -124,7 +124,7 @@ export const Config = z ? z.object({
   voiceWake: z.boolean().default(true).description('本地语音唤醒（Hey Skyline / 你好 Skyline，不联网）').volatile(),
   hotkey: z.string().default('Ctrl+Alt+Space').description('唤醒 Skyline 的全局快捷键').volatile(),
   watchSeconds: z.number().min(1).max(30).default(3).description('盯屏默认观察时长（秒）').volatile(),
-  watchIntervalMs: z.number().min(100).max(2000).default(120).description('盯屏采样间隔（毫秒）').volatile(),
+  watchIntervalMs: z.number().min(100).max(2000).default(100).description('盯屏采样间隔（毫秒）').volatile(),
   islandDurationMs: z.number().min(1500).max(20000).default(5600).description('唤醒后灵动岛停留时长（毫秒）').volatile(),
   capsuleShowElapsed: z.boolean().default(true).description('胶囊显示任务用时').volatile(),
   capsuleShowSessions: z.boolean().default(true).description('胶囊面板显示最近会话').volatile(),
@@ -1639,8 +1639,8 @@ const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'languag
 const LANGUAGE_PACKS_PATH = '/skyline/api/language-packs';
 const LANGUAGE_PACKS_INSTALL_PATH = '/skyline/api/language-packs/install';
 const UPDATE_CHECK_PATH = '/skyline/api/update-check';
-const SKYLINE_VERSION = '1.1.0.0';
-const SKYLINE_BUILD_DATE = '2026-12-24';
+const SKYLINE_VERSION = '1.1.0.0beta';
+const SKYLINE_BUILD_DATE = '2026-12-26';
 const SKYLINE_REPO_URL = 'https://github.com/xiaobocm/skyline';
 const SKYLINE_SUPPORT_EMAIL = 'support@sinoflare.com';
 const LANGUAGE_REPO_BASE = 'https://raw.githubusercontent.com/xiaobocm/skyline/main/language-packs';
@@ -2018,7 +2018,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
         try {
           const pkg = await fetchRemoteJson('https://raw.githubusercontent.com/xiaobocm/skyline/main/package.json', 8000);
           const latest = String(pkg?.version || '').trim();
-          if (!/^\d+(\.\d+){1,3}$/.test(latest)) throw releaseError;
+          if (!/^\d+(\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?$/.test(latest)) throw releaseError;
           sendJson(res, 200, {
             ok: true, current: SKYLINE_VERSION, buildDate: SKYLINE_BUILD_DATE, latest, hasUpdate: isNewer(latest),
             url: `${SKYLINE_REPO_URL}/releases`, name: '', publishedAt: '', source: 'main',
