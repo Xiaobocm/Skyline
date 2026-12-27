@@ -5,7 +5,7 @@
  * All exports are prefixed with `nexa_`.
  *
  * Adds on top of the shared engine:
- *   - 2560×1600 JPEG screenshots for detailed UIs
+ *   - fast JPEG screenshots shared with the other layers
  *   - observe: diff against the last observation and skip re-sending unchanged images
  *   - batch: run several basic desktop actions in one tool call with an optional final screenshot
  */
@@ -17,7 +17,7 @@ export const nexa_max_library = Object.freeze({
   title: 'NexaMax',
   kind: 'external-library-tool-group',
   tools: nexa_max_tool_names,
-  description: 'Self-written external computer-use library (Max) exposed as a tool group: high-resolution JPEG screenshots, observe diff, batch multi-step actions, early-return watch, memory reuse.',
+  description: 'Self-written external computer-use library (Max) exposed as a tool group: fast JPEG screenshots, observe diff, batch multi-step actions, early-return watch, memory reuse.',
 });
 
 /** Build the NexaMax tool group (`nexa_max_screen`, `nexa_max_action`, `nexa_max_batch`, `nexa_max_memory`). */

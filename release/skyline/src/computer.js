@@ -134,6 +134,15 @@ export class Computer {
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => {
       stdoutBuffer += chunk;
+      if (stdoutBuffer.length > 32 * 1024 * 1024) {
+        for (const [, waiter] of this.pending) {
+          clearTimeout(waiter.timer);
+          waiter.reject(new Error('桌面驱动响应过大，已中止'));
+        }
+        this.pending.clear();
+        this._killProc(proc);
+        return;
+      }
       let index;
       while ((index = stdoutBuffer.indexOf('\n')) >= 0) {
         const line = stdoutBuffer.slice(0, index).replace(/\r$/, '');

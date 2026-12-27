@@ -6,12 +6,13 @@
  * The window only appears while woken, then hides itself again.
  */
 import { spawn } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WORKER = join(dirname(fileURLToPath(import.meta.url)), 'island.ps1');
-const b64 = (text) => Buffer.from(String(text || ''), 'utf8').toString('base64');
+const b64 = (text, max = 4000) => Buffer.from(String(text || '').slice(0, max), 'utf8').toString('base64');
 
 export class IslandService {
   constructor(options = {}) {
@@ -25,6 +26,7 @@ export class IslandService {
     this.disposed = false;
     this.failedAt = 0;
     this.starting = false;
+    this.token = '';
   }
 
   get running() { return Boolean(this.proc && this.proc.exitCode === null); }
@@ -41,9 +43,14 @@ export class IslandService {
         if (this.disposed) { try { server.close(); } catch {} return; }
         this.server = server;
         const port = server.address().port;
+        this.token = randomBytes(16).toString('hex');
         try {
-          this.proc = spawn(this.powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Sta', '-File', WORKER, '-Port', String(port)], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-        } catch { this.proc = null; this.failedAt = Date.now(); return; }
+          this.proc = spawn(this.powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Sta', '-File', WORKER, '-Port', String(port)], {
+            windowsHide: true,
+            stdio: ['ignore', 'ignore', 'pipe'],
+            env: { ...process.env, SKYLINE_ISLAND_TOKEN: this.token },
+          });
+        } catch { this.proc = null; this.token = ''; this.failedAt = Date.now(); return; }
         this.lastError = '';
         this.proc.stderr.setEncoding('utf8');
         this.proc.stderr.on('data', (chunk) => { this.lastError = (this.lastError + String(chunk)).slice(-800); if (process.env.SKYLINE_DEBUG) console.error('[island]', String(chunk).slice(0, 600)); });
@@ -53,13 +60,25 @@ export class IslandService {
     } catch { this.starting = false; this.failedAt = Date.now(); }
   }
 
+  _authOk(token) {
+    const expected = Buffer.from(String(this.token || ''), 'utf8');
+    const actual = Buffer.from(String(token || ''), 'utf8');
+    return expected.length > 0 && expected.length === actual.length && timingSafeEqual(expected, actual);
+  }
+
   _attach(socket) {
-    if (this.socket && this.socket !== socket) { try { this.socket.destroy(); } catch {} }
+    // Only one island worker may attach. Reject extra connections instead of
+    // letting a local process replace the legitimate socket.
+    if (this.socket && this.socket !== socket) { try { socket.destroy(); } catch {} return; }
     this.socket = socket;
+    let authed = false;
     let buffer = '';
+    const authTimer = setTimeout(() => { if (!authed) { try { socket.destroy(); } catch {} } }, 3000);
+    authTimer.unref?.();
     socket.setEncoding('utf8');
     socket.on('data', (chunk) => {
       buffer += chunk;
+      if (buffer.length > 65536) { try { socket.destroy(); } catch {} return; }
       let index;
       while ((index = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, index).replace(/\r$/, '');
@@ -68,13 +87,18 @@ export class IslandService {
         let msg;
         try { msg = JSON.parse(line); } catch { continue; }
         if (!msg || typeof msg !== 'object') continue;
+        if (!authed) {
+          if (msg.type === 'auth' && this._authOk(msg.token)) { authed = true; clearTimeout(authTimer); }
+          else { try { socket.destroy(); } catch {} return; }
+          continue;
+        }
         if (msg.type === 'ready') { this.ready = true; this.failedAt = 0; }
         else if (msg.type === 'click') { try { this.onClick(String(msg.action || 'computer')); } catch {} }
         else if (msg.type === 'approval') { try { this.onApproval(msg.decision === 'allow' ? 'allow' : 'reject'); } catch {} }
       }
     });
     socket.on('error', () => {});
-    socket.on('close', () => { if (this.socket === socket) { this.socket = null; this.ready = false; } });
+    socket.on('close', () => { clearTimeout(authTimer); if (this.socket === socket) { this.socket = null; this.ready = false; } });
   }
 
   _gone(proc) {
@@ -105,9 +129,10 @@ export class IslandService {
     this._send(`DEBUG|${on ? 'freeze' : 'thaw'}`);
   }
 
+
   show(source, phrase) {
     const src = source === 'voice' || source === 'test' ? source : 'hotkey';
-    this._send(`SHOW|${src}|${b64(phrase)}`);
+    this._send(`SHOW|${src}|${b64(phrase, 200)}`);
   }
 
   update(mode, text) { this._send(`UPDATE|${mode === 'final' ? 'final' : 'listening'}|${b64(text)}`); }
@@ -116,21 +141,27 @@ export class IslandService {
 
   /** Update the live progress island shown below the main island. */
   mini(state, text, title, elapsedMs, detail, task, meta, tasks) {
-    let line = `MINI|${state || ''}|${b64(text)}|${b64(title)}|${Math.max(0, Math.round(Number(elapsedMs) || 0))}`;
+    let line = `MINI|${String(state || '').slice(0, 24)}|${b64(text, 300)}|${b64(title, 160)}|${Math.max(0, Math.round(Number(elapsedMs) || 0))}`;
     if (detail !== undefined || task !== undefined || meta !== undefined) {
-      line += `|${b64(detail)}|${b64(task)}|${b64(meta)}`;
+      line += `|${b64(detail, 240)}|${b64(task, 200)}|${b64(meta, 160)}`;
     }
-    if (tasks !== undefined) line += `|${b64(JSON.stringify(Array.isArray(tasks) ? tasks : []))}`;
+    if (tasks !== undefined) {
+      const safeTasks = Array.isArray(tasks) ? tasks.slice(0, 5).map((item) => ({
+        state: String(item?.state || '').slice(0, 16),
+        text: String(item?.text || '').slice(0, 120),
+      })) : [];
+      line += `|${b64(JSON.stringify(safeTasks), 1200)}`;
+    }
     this._send(line);
   }
 
   miniHide() { this._send('MINIHIDE'); }
 
   /** Short step list shown in the expanded island (e.g. 正在听你说 / 转写文字 / 已发送 / 调用工具). */
-  steps(list) { this._send('STEPS|' + (Array.isArray(list) ? list : []).slice(0, 4).map(b64).join('|')); }
+  steps(list) { this._send('STEPS|' + (Array.isArray(list) ? list : []).slice(0, 4).map((item) => b64(item, 120)).join('|')); }
 
   /** Ask the island to display a pending authorization request (Space = allow, G = reject). */
-  showApproval(tool, desc) { this._send(`APPROVAL|${b64(tool)}|${b64(desc)}`); }
+  showApproval(tool, desc) { this._send(`APPROVAL|${b64(tool, 100)}|${b64(desc, 500)}`); }
   clearApproval() { this._send('APPROVALCLEAR'); }
 
   dispose() {

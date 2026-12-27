@@ -17,6 +17,7 @@
  *   max     — NexaMax tool group: fast JPEG 1280×800, observe diff, batch multi-step, watch early return, memory.
  */
 import { delay } from '../src/computer.js';
+import { securityKernel } from '../src/security.js';
 
 export const nexa_tool_names = Object.freeze({ classic: 'skyline_computer', lite: 'nexa_lite', max: 'nexa_max' });
 export const nexa_group_names = Object.freeze({
@@ -226,7 +227,7 @@ function nexa_toolDescriptions(prefs, variant) {
 
   const batch = isMax ? [
     '【NexaMax 自写外部库 · nexa_max_batch】一次调用按顺序执行多个连续基础动作，适合填表、连续快捷键、连续点击/滚动等固定流程。',
-    '- steps（必填）：动作数组（最多 24 步），每项包含 action（click / double_click / right_click / move / drag / scroll / type / key / wait）及该动作所需参数；不支持嵌套 batch / observe / memory。',
+    `- steps（必填）：动作数组（最多 ${MAX_BATCH_STEPS} 步），每项包含 action（click / double_click / right_click / move / drag / scroll / type / key / wait）及该动作所需参数；不支持嵌套 batch / observe / memory。`,
     '- shot：结束后是否附带一张最终截图（默认 true，传 false 可关闭以节省时间与 token）。',
     coordRule,
     '- 某一步失败会报告步号与已完成步数，可据此修正后继续。',
@@ -334,7 +335,7 @@ function nexa_batchParameters() {
     properties: {
       steps: {
         type: 'array',
-        description: 'batch 动作序列：按顺序执行；每项包含 action 及该动作所需参数，仅支持 click / double_click / right_click / move / drag / scroll / type / key / wait（最多 24 步，不支持嵌套 batch / observe / memory）。',
+        description: `batch 动作序列：按顺序执行；每项包含 action 及该动作所需参数，仅支持 click / double_click / right_click / move / drag / scroll / type / key / wait（最多 ${MAX_BATCH_STEPS} 步，不支持嵌套 batch / observe / memory）。`,
         items: {
           type: 'object',
           additionalProperties: false,
@@ -552,6 +553,8 @@ function nexa_createRuntime(ctx, computer, options = {}) {
 
   /** One basic desktop action (also used as a batch step). */
   async function runBasicAction(args, signal) {
+    const guard = securityKernel.guardDesktopAction(args.action, args);
+    if (!guard.ok) throw new Error(guard.error);
     switch (args.action) {
       case 'click':
       case 'double_click':

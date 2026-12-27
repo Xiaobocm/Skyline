@@ -58,6 +58,16 @@ public static class SkylineNative
     private static int lastOriginX = 0;
     private static int lastOriginY = 0;
     private static bool hasShot = false;
+    private static ImageCodecInfo jpegCodec = null;
+
+    private static void ClampCaptureOptions(ref int maxWidth, ref int maxHeight, ref int maxBytes)
+    {
+        if (maxWidth < 0) maxWidth = 0;
+        if (maxWidth > 8192) maxWidth = 8192;
+        if (maxHeight < 0) maxHeight = 0;
+        if (maxHeight > 8192) maxHeight = 8192;
+        if (maxBytes > 16777216) maxBytes = 16777216;
+    }
 
     static SkylineNative()
     {
@@ -155,6 +165,8 @@ public static class SkylineNative
 
     public static int[] Signature(int maxWidth, int maxHeight, out int width, out int height, out double scale, out int originalWidth, out int originalHeight, out int screenX, out int screenY)
     {
+        int maxBytes = 0;
+        ClampCaptureOptions(ref maxWidth, ref maxHeight, ref maxBytes);
         int[] vs = VirtualScreen();
         int vx = vs[0], vy = vs[1], vw = vs[2], vh = vs[3];
         screenX = vx;
@@ -193,6 +205,8 @@ public static class SkylineNative
 
     public static string Capture(int maxWidth, int maxHeight, int maxBytes, out int width, out int height, out double scale, out int originalWidth, out int originalHeight, out int screenX, out int screenY, out string signature, string format, int quality)
     {
+        if (maxBytes <= 0) maxBytes = 6291456;
+        ClampCaptureOptions(ref maxWidth, ref maxHeight, ref maxBytes);
         int[] vs = VirtualScreen();
         int vx = vs[0];
         int vy = vs[1];
@@ -253,10 +267,14 @@ public static class SkylineNative
         if (!jpeg) return EncodePng(bitmap);
         if (quality < 30) quality = 30;
         if (quality > 100) quality = 100;
-        ImageCodecInfo codec = null;
-        foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders())
+        ImageCodecInfo codec = jpegCodec;
+        if (codec == null)
         {
-            if (c.MimeType == "image/jpeg") { codec = c; break; }
+            foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders())
+            {
+                if (c.MimeType == "image/jpeg") { codec = c; break; }
+            }
+            jpegCodec = codec;
         }
         if (codec == null) return EncodePng(bitmap);
         using (MemoryStream ms = new MemoryStream())
@@ -325,6 +343,10 @@ public static class SkylineNative
 
     public static int[] Scroll(bool hasPoint, int x, int y, double dx, double dy)
     {
+        if (dx > 50.0) dx = 50.0;
+        if (dx < -50.0) dx = -50.0;
+        if (dy > 50.0) dy = 50.0;
+        if (dy < -50.0) dy = -50.0;
         int[] mapped = null;
         if (hasPoint)
         {
@@ -676,6 +698,7 @@ while ($true) {
       'key' {
         $key = [string](Get-Arg $a 'key' '')
         if ($key.Trim().Length -eq 0) { throw 'key is required' }
+        if ($key.Length -gt 80) { throw 'key is too long' }
         $repeat = To-Int (Get-Arg $a 'repeat' 1) 'repeat'
         [SkylineNative]::PressKey($key, $repeat)
         $result = [ordered]@{ key = $key; repeat = $repeat }
@@ -683,6 +706,7 @@ while ($true) {
       'type' {
         $textB64 = [string](Get-Arg $a 'textB64' '')
         if ($textB64.Length -eq 0) { throw 'text is required' }
+        if ($textB64.Length -gt 1048576) { throw 'text is too large' }
         $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($textB64))
         $count = [SkylineNative]::TypeText($text)
         $result = [ordered]@{ chars = $count }

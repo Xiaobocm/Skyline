@@ -11,6 +11,11 @@
 param([int]$Port = 0)
 
 $ErrorActionPreference = 'Stop'
+$script:token = ''
+try {
+  $rawToken = [string]$env:SKYLINE_ISLAND_TOKEN
+  if ($rawToken.Length -gt 0) { $script:token = ($rawToken -replace '[^A-Za-z0-9]', '') }
+} catch { }
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
@@ -332,7 +337,10 @@ namespace SkyGlass {
 Add-Type -TypeDefinition $glassCs -ReferencedAssemblies 'PresentationCore','PresentationFramework','WindowsBase','System.Xaml','System.Drawing'
 [SkyGlass.Native]::EnableDpi()
 
-function B64([string]$x) { return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($x)) }
+function B64([string]$x) {
+  if ([string]::IsNullOrEmpty($x)) { return '' }
+  try { return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($x)) } catch { return '' }
+}
 $T_APPROVE = B64 '6ZyA6KaB5o6I5p2D'
 $T_KEYS = B64 '54K55Ye7IOKckyDotZ7lkIwgwrcg54K55Ye7IOKclSDmi5Lnu53vvIjnqbrmoLzlkIzmhI8gLyBHIOaLkue7ne+8iQ=='
 $T_HERE = B64 '5oiR5Zyo'
@@ -846,6 +854,7 @@ function Send-Line([string]$text) {
   if ($null -eq $script:stream) { return }
   try { $b = [Text.Encoding]::UTF8.GetBytes($text + "`n"); $script:stream.Write($b, 0, $b.Length); $script:stream.Flush() } catch { }
 }
+if ($script:token.Length -gt 0) { Send-Line ('{"type":"auth","token":"' + $script:token + '"}') }
 function Show-Main([string]$src, [string]$phrase, [bool]$playChime = $false) {
   if ($src -ne 'voice' -and $src -ne 'test') { $src = 'hotkey' }
   $script:source = $src
@@ -1091,10 +1100,11 @@ $script:timer.Add_Tick({
         $script:rx += [Text.Encoding]::UTF8.GetString($tmp, 0, $n)
       }
     } catch { }
+    if ($script:rx.Length -gt 65536) { $script:rx = '' }
     while (($idx = $script:rx.IndexOf("`n")) -ge 0) {
       $line = $script:rx.Substring(0, $idx).Trim()
       $script:rx = $script:rx.Substring($idx + 1)
-      Invoke-Cmd $line
+      try { Invoke-Cmd $line } catch { }
     }
   }
   $script:ticks = $script:ticks + 1

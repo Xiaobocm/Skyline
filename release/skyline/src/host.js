@@ -17,6 +17,7 @@ import { Computer, delay } from './computer.js';
 import { WakeService } from './wake.js';
 import { IslandService } from './island.js';
 import { LocalRecognizer, listMicDevices } from './recognizer.js';
+import { securityKernel, fetchJsonLimited, readBodyLimited, SECURITY_KERNEL_VERSION, SECURITY_KERNEL_UPDATED } from './security.js';
 import { nexa_createComputerUse } from '../nexa/nexa_core.js';
 import { nexa_buildLiteTools } from '../nexa/nexa_lite.js';
 import { nexa_buildMaxTools } from '../nexa/nexa_max.js';
@@ -81,7 +82,6 @@ async function loadSchemastery() {
     process.env.DSH_HOST_PACKAGE,
     process.argv[1],
     join(dirname(process.execPath), 'resources/app.asar/dsh/package.json'),
-    'D:/deepseek harness/resources/app.asar/dsh/package.json',
   ];
   for (const root of roots) {
     if (!root) continue;
@@ -162,13 +162,13 @@ export function readPrefs(config = {}) {
   prefs.maxAgents = num(prefs.maxAgents, 1, 128, DEFAULT_PREFS.maxAgents);
   if (!['shell', 'visual'].includes(prefs.computerMode)) prefs.computerMode = DEFAULT_PREFS.computerMode;
   if (!['auto', 'vosk', 'system'].includes(prefs.wakeEngine)) prefs.wakeEngine = 'auto';
-  for (const key of ['fastProvider', 'fastModel', 'fastEffort', 'deepProvider', 'deepModel', 'deepEffort', 'computerSessionId', 'memoryDir', 'hotkey', 'sttModel', 'sttLanguage', 'sttApiKey', 'micDevice']) {
-    prefs[key] = typeof prefs[key] === 'string' ? prefs[key] : '';
+  const MAX_PREF = { fastProvider: 128, fastModel: 256, fastEffort: 64, deepProvider: 128, deepModel: 256, deepEffort: 64, computerSessionId: 200, memoryDir: 1024, hotkey: 40, sttModel: 120, sttLanguage: 16, sttApiKey: 512, micDevice: 8 };
+  for (const [key, max] of Object.entries(MAX_PREF)) {
+    prefs[key] = typeof prefs[key] === 'string' ? prefs[key].trim().slice(0, max) : '';
   }
-  prefs.micDevice = /^\d{1,2}$/.test(prefs.micDevice.trim()) ? prefs.micDevice.trim() : '';
-  prefs.sttModel = prefs.sttModel.trim().slice(0, 120);
-  prefs.sttLanguage = (prefs.sttLanguage.trim() || DEFAULT_PREFS.sttLanguage).slice(0, 16);
-  prefs.sttBaseURL = typeof prefs.sttBaseURL === 'string' && /^https?:\/\/\S+$/i.test(prefs.sttBaseURL.trim()) ? prefs.sttBaseURL.trim().replace(/\/+$/, '') : DEFAULT_PREFS.sttBaseURL;
+  prefs.micDevice = /^\d{1,2}$/.test(prefs.micDevice) ? prefs.micDevice : '';
+  prefs.sttLanguage = prefs.sttLanguage || DEFAULT_PREFS.sttLanguage;
+  prefs.sttBaseURL = securityKernel.validateBaseUrl(prefs.sttBaseURL) || DEFAULT_PREFS.sttBaseURL;
   prefs.hotkey = prefs.hotkey.trim();
   if (!/^[A-Za-z0-9+\-\[\]\\;',.\/`=]{1,40}$/.test(prefs.hotkey) || !/[A-Za-z0-9]$/.test(prefs.hotkey)) prefs.hotkey = DEFAULT_PREFS.hotkey;
   return prefs;
@@ -190,13 +190,16 @@ function regionName(nx, ny) {
 }
 
 /** Skyline Memory v3: per-monitor profiles + one JSON/Markdown file per application. */
+const WINDOWS_RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 const APP_FILE_SAFE = (value) => {
   const raw = String(value || '').trim();
   if (!raw) return 'desktop';
   let s = raw.toLowerCase().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\s+/g, '-').replace(/^\.+|\.+$/g, '');
   if (s.length > 32) s = s.slice(0, 32);
+  if (WINDOWS_RESERVED_NAMES.test(s)) s = '_' + s;
   return s || 'desktop';
 };
+const SAFE_PROFILE_ID = (value) => /^[A-Za-z0-9_-]{1,64}$/.test(String(value || '')) ? String(value) : '';
 
 export class SkylineMemory {
   constructor(dir) {
@@ -293,7 +296,6 @@ export class SkylineMemory {
       const outgoing = new Map(this.appData);
       const incoming = new SkylineMemory(dir);
       incoming.currentDisplay = this.currentDisplay;
-      incoming.load(existing);
       for (const [slug, app] of outgoing) incoming.appData.set(slug, app);
       this.index = incoming.index;
       this.appData = incoming.appData;
@@ -303,10 +305,12 @@ export class SkylineMemory {
       this.indexPath = sourceIndexPath;
       this.mdPath = sourceMdPath;
       writeFileSync(join(dir, 'memory.json'), currentIndex, 'utf8');
-      mkdirSync(join(dir, 'apps', this.index.activeProfileId || '_'), { recursive: true });
+      const targetAppsDir = join(dir, 'apps', SAFE_PROFILE_ID(this.index.activeProfileId) || '_');
+      mkdirSync(targetAppsDir, { recursive: true });
       for (const [slug, app] of this.appData) {
-        writeFileSync(join(dir, 'apps', this.index.activeProfileId || '_', `${slug}.json`), JSON.stringify(app, null, 2), 'utf8');
-        writeFileSync(join(dir, 'apps', this.index.activeProfileId || '_', `${slug}.md`), this.appMarkdown(app), 'utf8');
+        const safeSlug = APP_FILE_SAFE(slug);
+        writeFileSync(join(targetAppsDir, `${safeSlug}.json`), JSON.stringify(app, null, 2), 'utf8');
+        writeFileSync(join(targetAppsDir, `${safeSlug}.md`), this.appMarkdown(app), 'utf8');
       }
       this.dir = dir;
       this.indexPath = join(dir, 'memory.json');
@@ -329,11 +333,11 @@ export class SkylineMemory {
     return id && this.index.profiles[id] ? this.index.profiles[id] : null;
   }
   appsDir(profileId) {
-    const id = profileId || this.index.activeProfileId || '_';
+    const id = SAFE_PROFILE_ID(profileId) || SAFE_PROFILE_ID(this.index.activeProfileId) || '_';
     return join(this.dir, 'apps', id);
   }
-  appJsonPath(profileId, slug) { return join(this.appsDir(profileId), slug + '.json'); }
-  appMdPath(profileId, slug) { return join(this.appsDir(profileId), slug + '.md'); }
+  appJsonPath(profileId, slug) { return join(this.appsDir(profileId), APP_FILE_SAFE(slug) + '.json'); }
+  appMdPath(profileId, slug) { return join(this.appsDir(profileId), APP_FILE_SAFE(slug) + '.md'); }
   profileIdForKey(key) {
     let h = 5381;
     for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
@@ -342,20 +346,24 @@ export class SkylineMemory {
   load(raw) {
     if (!raw || typeof raw !== 'object') return;
     if (raw.version === 3 && raw.profiles && typeof raw.profiles === 'object') {
-      this.index = { version: 3, activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : '', updatedAt: Number(raw.updatedAt) || 0, profiles: {} };
-      for (const [id, p] of Object.entries(raw.profiles)) {
-        if (!p || typeof p !== 'object') continue;
+      const active = SAFE_PROFILE_ID(raw.activeProfileId);
+      this.index = { version: 3, activeProfileId: active, updatedAt: Number(raw.updatedAt) || 0, profiles: {} };
+      for (const [rawId, p] of Object.entries(raw.profiles)) {
+        const id = SAFE_PROFILE_ID(rawId);
+        if (!id || !p || typeof p !== 'object') continue;
         this.index.profiles[id] = { id, name: p.name || '默认记忆', display: p.display || null, updatedAt: Number(p.updatedAt) || 0 };
       }
+      if (!this.index.profiles[this.index.activeProfileId]) this.index.activeProfileId = '';
       this.loadAppsForProfile();
       return;
     }
     // Migrate v1/v2 single-file memory (or v1 flat object) into profile metadata + per-app files.
     const migrated = new Map();
     if (raw.version === 2 && raw.profiles && typeof raw.profiles === 'object') {
-      this.index = { version: 3, activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : '', updatedAt: Number(raw.updatedAt) || 0, profiles: {} };
-      for (const [id, p] of Object.entries(raw.profiles)) {
-        if (!p || typeof p !== 'object') continue;
+      this.index = { version: 3, activeProfileId: SAFE_PROFILE_ID(raw.activeProfileId), updatedAt: Number(raw.updatedAt) || 0, profiles: {} };
+      for (const [rawId, p] of Object.entries(raw.profiles)) {
+        const id = SAFE_PROFILE_ID(rawId);
+        if (!id || !p || typeof p !== 'object') continue;
         this.index.profiles[id] = { id, name: p.name || '默认记忆', display: p.display || null, updatedAt: Number(p.updatedAt) || 0 };
         const app = this.emptyApp('legacy', '历史记忆');
         Object.assign(app, {
@@ -377,21 +385,19 @@ export class SkylineMemory {
       migrated.set('legacy', legacy);
     }
     this.appData = new Map();
-    const activeId = this.index.activeProfileId;
+    let activeId = this.index.activeProfileId;
+    if (!activeId || !migrated.has(activeId)) activeId = migrated.keys().next().value || '';
+    this.index.activeProfileId = activeId;
     if (activeId && migrated.has(activeId)) this.appData.set('legacy', migrated.get(activeId));
     try {
       if (activeId) {
         const dir = this.appsDir(activeId);
         mkdirSync(dir, { recursive: true });
         for (const [id, app] of migrated) {
-          if (id !== activeId) {
-            const d2 = this.appsDir(id); mkdirSync(d2, { recursive: true });
-            writeFileSync(this.appJsonPath(id, 'legacy'), JSON.stringify(app, null, 2), 'utf8');
-            writeFileSync(this.appMdPath(id, 'legacy'), this.appMarkdown(app), 'utf8');
-          } else {
-            writeFileSync(this.appJsonPath(activeId, 'legacy'), JSON.stringify(app, null, 2), 'utf8');
-            writeFileSync(this.appMdPath(activeId, 'legacy'), this.appMarkdown(app), 'utf8');
-          }
+          const targetDir = this.appsDir(id);
+          mkdirSync(targetDir, { recursive: true });
+          writeFileSync(this.appJsonPath(id, 'legacy'), JSON.stringify(app, null, 2), 'utf8');
+          writeFileSync(this.appMdPath(id, 'legacy'), this.appMarkdown(app), 'utf8');
         }
       }
       this.flush();
@@ -409,6 +415,7 @@ export class SkylineMemory {
           const raw = JSON.parse(readFileSync(join(dir, name), 'utf8'));
           if (!raw || typeof raw !== 'object') continue;
           const slug = name.slice(0, -5);
+          if (APP_FILE_SAFE(slug) !== slug) continue;
           if (raw.slug === 'legacy' || raw.app === 'legacy') {
             // Keep legacy single-bucket migration but expose it as "历史记忆".
           }
@@ -487,13 +494,16 @@ export class SkylineMemory {
     return this.profile();
   }
   switchProfile(id) {
-    if (typeof id !== 'string' || !this.index.profiles[id]) return false;
-    this.index.activeProfileId = id; this.index.updatedAt = Date.now();
+    const safeId = SAFE_PROFILE_ID(id);
+    if (!safeId || !this.index.profiles[safeId]) return false;
+    this.index.activeProfileId = safeId; this.index.updatedAt = Date.now();
     this.loadAppsForProfile(); this.flush();
     return true;
   }
   deleteProfile(id) {
-    if (typeof id !== 'string' || !this.index.profiles[id]) return false;
+    const safeId = SAFE_PROFILE_ID(id);
+    if (!safeId || !this.index.profiles[safeId]) return false;
+    id = safeId;
     delete this.index.profiles[id];
     try { rmSync(this.appsDir(id), { recursive: true, force: true }); } catch {}
     if (this.index.activeProfileId === id) {
@@ -951,12 +961,13 @@ async function transcribeWav(wavInput, prefs, key) {
     }
     let res;
     try {
-      res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, accept: 'application/json' }, body: form, signal: AbortSignal.timeout(25000) });
+      // Never follow an unknown redirect with the API key attached.
+      res = await fetch(url, { method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${key}`, accept: 'application/json' }, body: form, signal: AbortSignal.timeout(25000) });
     } catch (error) {
       lastError = new Error(error?.name === 'TimeoutError' ? '转写请求超时' : (error?.message || String(error)));
       continue;
     }
-    const raw = await res.text();
+    const raw = (await readBodyLimited(res, 1024 * 1024)).toString('utf8');
     let data = null;
     try { data = JSON.parse(raw); } catch {}
     if (!res.ok) {
@@ -979,10 +990,16 @@ function memoryDir() {
 
 function resolveMemoryDir(prefs = {}) {
   const configured = typeof prefs.memoryDir === 'string' ? prefs.memoryDir.trim() : '';
-  if (configured) return configured;
+  if (configured) {
+    const checked = securityKernel.validateMemoryPath(configured, { silent: true });
+    if (checked.ok) return checked.path;
+  }
   try {
     const stored = JSON.parse(readFileSync(join(memoryDir(), 'memory-location.json'), 'utf8'));
-    if (typeof stored.path === 'string' && stored.path.trim()) return stored.path.trim();
+    if (typeof stored.path === 'string' && stored.path.trim()) {
+      const checked = securityKernel.validateMemoryPath(stored.path, { silent: true });
+      if (checked.ok) return checked.path;
+    }
   } catch {}
   return memoryDir();
 }
@@ -1025,6 +1042,11 @@ const STATE_PRIORITY = {
   completed: 30, paused: 15, idle: 0,
 };
 const ACTIVE_STATES = ['thinking', 'streaming', 'tools', 'waiting', 'compacting', 'retrying'];
+const KNOWN_SESSION_EVENTS = new Set([
+  'session/title', 'turn/start', 'step/start', 'tool/call', 'tool/result', 'assistant/message',
+  'assistant/attempt', 'model/selection', 'approval/asked', 'approval/decided', 'compaction/start',
+  'compaction/end', 'llm/retry', 'llm/retry-started', 'turn/end', 'user/message',
+]);
 const TOOL_ACTION_LABELS = {
   screenshot: '截屏', watch: '观察屏幕', click: '点击', double_click: '双击', right_click: '右键点击',
   move: '移动鼠标', drag: '拖拽', scroll: '滚动', type: '输入文字', key: '按键', wait: '等待', memory: '整理记忆',
@@ -1141,12 +1163,7 @@ export class SkylineActivity {
     const type = event.type;
     if (typeof type !== 'string') return;
     const d = event.data && typeof event.data === 'object' ? event.data : {};
-    const known = new Set([
-      'session/title', 'turn/start', 'step/start', 'tool/call', 'tool/result', 'assistant/message',
-      'assistant/attempt', 'model/selection', 'approval/asked', 'approval/decided', 'compaction/start',
-      'compaction/end', 'llm/retry', 'llm/retry-started', 'turn/end', 'user/message',
-    ]);
-    if (!known.has(type)) {
+    if (!KNOWN_SESSION_EVENTS.has(type)) {
       if (this.sessions.has(id)) this.touch(this.sessions.get(id), id);
       return;
     }
@@ -1639,8 +1656,10 @@ const LOCALES_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'languag
 const LANGUAGE_PACKS_PATH = '/skyline/api/language-packs';
 const LANGUAGE_PACKS_INSTALL_PATH = '/skyline/api/language-packs/install';
 const UPDATE_CHECK_PATH = '/skyline/api/update-check';
-const SKYLINE_VERSION = '1.1.0.0beta';
-const SKYLINE_BUILD_DATE = '2026-12-26';
+const SKYLINE_VERSION = '1.1.0.0';
+const SKYLINE_BUILD_DATE = '2026-12-27';
+const SKYLINE_SECURITY_KERNEL_VERSION = SECURITY_KERNEL_VERSION;
+const SKYLINE_SECURITY_KERNEL_UPDATED = SECURITY_KERNEL_UPDATED;
 const SKYLINE_REPO_URL = 'https://github.com/xiaobocm/skyline';
 const SKYLINE_SUPPORT_EMAIL = 'support@sinoflare.com';
 const LANGUAGE_REPO_BASE = 'https://raw.githubusercontent.com/xiaobocm/skyline/main/language-packs';
@@ -1656,15 +1675,7 @@ function parseLocalePackFile(path, fallbackId) {
     let text = readFileSync(path, 'utf8');
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
     const raw = JSON.parse(text);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const dictionary = raw.dictionary && typeof raw.dictionary === 'object' && !Array.isArray(raw.dictionary) ? raw.dictionary : null;
-    if (!dictionary) return null;
-    return {
-      id: String(raw.id || fallbackId),
-      label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 60) : String(fallbackId),
-      fallback: typeof raw.fallback === 'string' && raw.fallback.trim() ? raw.fallback.trim() : null,
-      dictionary,
-    };
+    return securityKernel.sanitizeLocalePack(raw, fallbackId);
   } catch { return null; }
 }
 
@@ -1696,27 +1707,38 @@ function listLocalePacks() {
 }
 
 async function fetchRemoteJson(url, timeoutMs = 8000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => { try { controller.abort(); } catch {} }, timeoutMs);
-  timer.unref?.();
-  try {
-    const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json', 'user-agent': `Skyline/${SKYLINE_VERSION}` } });
-    if (!res || !res.ok) throw new Error(`GitHub HTTP ${res ? res.status : 'error'}`);
-    return await res.json();
-  } finally { clearTimeout(timer); }
+  return fetchJsonLimited(url, {
+    timeoutMs,
+    maxBytes: 512 * 1024,
+    allowedHosts: ['api.github.com', 'raw.githubusercontent.com'],
+    label: 'GitHub',
+    headers: { accept: 'application/json', 'user-agent': `Skyline/${SKYLINE_VERSION}` },
+  });
 }
 
 function sendJson(res, status, body) {
   if (!res || res.destroyed || res.writableEnded) return;
   const payload = JSON.stringify(body);
   try {
+    securityKernel.applyHeaders(res);
     res.writeHead(status, {
+      ...securityKernel.responseHeaders(),
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'content-length': Buffer.byteLength(payload),
     });
     res.end(payload);
   } catch {}
+}
+
+/** Run the security kernel gate for a local HTTP route; returns false when a response was sent. */
+function guardRoute(req, res, bucket = '') {
+  const result = securityKernel.guardRequest(req, res, bucket ? { bucket } : {});
+  if (result.ok) return true;
+  const retryAfter = result.status === 429 ? '60' : undefined;
+  try { if (retryAfter && typeof res.setHeader === 'function') res.setHeader('retry-after', retryAfter); } catch {}
+  sendJson(res, result.status, { ok: false, error: result.error });
+  return false;
 }
 
 async function readJsonBody(req, limit = 16384) {
@@ -1750,10 +1772,12 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
   };
   const stateHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       // The overlay polls with ?session=<current UI session>; remember it so voice prompts can be sent host-side in the background.
       try {
         const q = new URL(req.url || '/', 'http://x').searchParams.get('session');
-        if (q && extras.bridge) extras.bridge.currentSessionId = q;
+        const sessionId = securityKernel.sanitizeSessionId(q);
+        if (sessionId && extras.bridge) extras.bridge.currentSessionId = sessionId;
       } catch {}
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD') {
@@ -1769,8 +1793,13 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
         version: SKYLINE_VERSION,
         buildDate: SKYLINE_BUILD_DATE,
         repo: SKYLINE_REPO_URL,
-        prefs,
+        prefs: securityKernel.redactPrefs(prefs),
         activeLane: prefs.activeLane,
+        security: {
+          version: SKYLINE_SECURITY_KERNEL_VERSION,
+          updated: SKYLINE_SECURITY_KERNEL_UPDATED,
+          enabled: securityKernel.enabled,
+        },
         activeSessionId: snapshot.activeSessionId,
         lastActiveId: snapshot.lastActiveId,
         sessions: snapshot.sessions,
@@ -1783,6 +1812,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
 
   const activateHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       const method = (req.method || 'POST').toUpperCase();
       if (method !== 'POST') {
         res.setHeader?.('allow', 'POST');
@@ -1828,6 +1858,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
 
   const memoryHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') { res.setHeader?.('allow', 'GET, HEAD, POST'); sendJson(res, 405, { ok: false, error: '只支持 GET 或 POST' }); return; }
       try { if (typeof extras.refreshDisplay === 'function') await extras.refreshDisplay(true); } catch {}
@@ -1851,27 +1882,31 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
 
   const memoryDirectoryHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'POST') { res.setHeader?.('allow', 'POST'); sendJson(res, 405, { ok: false, error: '只支持 POST' }); return; }
-  const body = await readJsonBody(req, 4096);
+      let body;
+      try { body = await readJsonBody(req, 4096); } catch (error) { sendJson(res, error.statusCode || 400, { ok: false, error: error.message }); return; }
       const op = body?.op;
       const dir = extras.memory?.dir || resolveMemoryDir(readCurrentPrefs());
       if (op === 'open') {
         mkdirSync(dir, { recursive: true });
-        const { spawn } = await import('node:child_process');
         const child = spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore', windowsHide: true });
         child.unref();
       } else if (op === 'set') {
         const next = typeof body?.path === 'string' ? body.path.trim() : '';
-        if (next.length > 1024 || /[\x00-\x1f]/.test(next)) { sendJson(res, 400, { ok: false, error: 'Memory path is invalid or too long' }); return; }
         if (!next) { sendJson(res, 400, { ok: false, error: 'Memory path cannot be empty; use default operation instead' }); return; }
-        const target = next;
+        const checked = securityKernel.validateMemoryPath(next);
+        if (!checked.ok) { sendJson(res, 400, { ok: false, error: checked.error }); return; }
+        const target = checked.path;
         if (target === extras.memory?.dir) { sendJson(res, 200, { ok: true, path: target, restartRequired: false }); return; }
-        mkdirSync(target, { recursive: true });
         const defaultDir = defaultMemoryDir();
+        mkdirSync(target, { recursive: true });
+        const replacement = extras.memory.relocate(target);
+        // Persist the new location only after the memory store moved successfully.
+        mkdirSync(defaultDir, { recursive: true });
         if (target !== defaultDir) writeFileSync(join(defaultDir, 'memory-location.json'), JSON.stringify({ path: target }, null, 2), 'utf8');
         else { try { unlinkSync(join(defaultDir, 'memory-location.json')); } catch {} }
-        const replacement = extras.memory.relocate(target);
         try { if (typeof extras.refreshDisplay === 'function') await extras.refreshDisplay(true); } catch {}
         extras.setMemory?.(replacement);
         sendJson(res, 200, { ok: true, path: replacement.dir, restartRequired: false });
@@ -1879,8 +1914,8 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
       } else if (op === 'default') {
         const defaultDir = defaultMemoryDir();
         if (extras.memory?.dir === defaultDir) { sendJson(res, 200, { ok: true, path: defaultDir, restartRequired: false }); return; }
-        try { unlinkSync(join(defaultDir, 'memory-location.json')); } catch {}
         const replacement = extras.memory.relocate(defaultDir);
+        try { unlinkSync(join(defaultDir, 'memory-location.json')); } catch {}
         try { if (typeof extras.refreshDisplay === 'function') await extras.refreshDisplay(true); } catch {}
         extras.setMemory?.(replacement);
         sendJson(res, 200, { ok: true, path: replacement.dir, restartRequired: false });
@@ -1892,13 +1927,17 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
 
   const wakeHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method === 'GET' || method === 'HEAD') { sendJson(res, 200, { ok: true, ...wakePublic() }); return; }
       if (method !== 'POST') { res.setHeader?.('allow', 'GET, HEAD, POST'); sendJson(res, 405, { ok: false, error: '只支持 GET 或 POST' }); return; }
       let body;
       try { body = await readJsonBody(req, 4096); } catch (error) { sendJson(res, error.statusCode || 400, { ok: false, error: error.message }); return; }
       if (body?.op === 'test') { if (extras.wake) extras.wake.fire('test', 'test'); else { sendJson(res, 503, { ok: false, error: '唤醒服务不可用' }); return; } }
-      else if (body?.op === 'dictation-test') { if (extras.wake && typeof extras.wake.simulateVoice === 'function') extras.wake.simulateVoice(body.text); else { sendJson(res, 503, { ok: false, error: '唤醒服务不可用' }); return; } }
+      else if (body?.op === 'dictation-test') {
+        if (extras.wake && typeof extras.wake.simulateVoice === 'function') extras.wake.simulateVoice(typeof body.text === 'string' ? body.text.slice(0, 500) : '');
+        else { sendJson(res, 503, { ok: false, error: '唤醒服务不可用' }); return; }
+      }
       sendJson(res, 200, { ok: true, ...wakePublic() });
     } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
   };
@@ -1906,6 +1945,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
   let micsCache = null, micsAt = 0;
   const micsHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
       if (!micsCache || Date.now() - micsAt > 30000) { micsCache = await listMicDevices(); micsAt = Date.now(); }
@@ -1916,6 +1956,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
   // Language packs: embedded-default en/zh plus any JSON packs in plugin language/ or downloaded storages/skyline/languages/.
   const localesHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res)) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
       const url = new URL(req.url || '/', 'http://x');
@@ -1932,19 +1973,23 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
   // Remote language-pack catalogue fetched directly from GitHub (language/index.json in the Skyline repository).
   const languagePacksHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res, 'remote')) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
       const local = new Map(listLocalePacks().map((p) => [p.id, p]));
       try {
         const index = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/index.json`, 8000);
-        const rawPacks = Array.isArray(index?.packs) ? index.packs : [];
+        const rawPacks = Array.isArray(index?.packs) ? index.packs.slice(0, 64) : [];
           const packs = rawPacks.map((p) => {
-            const id = String(p?.id || '');
+            const id = String(p?.id || '').slice(0, 24);
+            const label = String(p?.label || p?.nativeLabel || p?.id || '').slice(0, 60);
+            const nativeLabel = String(p?.nativeLabel || p?.label || p?.id || '').slice(0, 60);
+            const fallback = LOCALE_ID_RE.test(String(p?.fallback || '')) ? String(p.fallback) : 'en';
             return {
             id,
-            label: String(p?.label || p?.nativeLabel || p?.id || ''),
-            nativeLabel: String(p?.nativeLabel || p?.label || p?.id || ''),
-            fallback: String(p?.fallback || 'en'),
+            label,
+            nativeLabel,
+            fallback,
             builtin: id === 'en' || id === 'zh',
             installed: id === 'en' || id === 'zh' || local.has(id),
           };
@@ -1963,6 +2008,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
   // Download one language pack JSON from GitHub into storages/skyline/languages/<id>.json.
   const languageInstallHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res, 'write')) return;
       const method = (req.method || 'POST').toUpperCase();
       if (method !== 'POST') { res.setHeader?.('allow', 'POST'); sendJson(res, 405, { ok: false, error: '只支持 POST' }); return; }
       let body;
@@ -1971,20 +2017,23 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
       if (!LOCALE_ID_RE.test(id)) { sendJson(res, 400, { ok: false, error: 'invalid language pack id' }); return; }
       if (id === 'en' || id === 'zh') { sendJson(res, 400, { ok: false, error: 'built-in language pack' }); return; }
       const catalogue = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/index.json`, 8000);
-      if (!Array.isArray(catalogue?.packs) || id === 'en' || id === 'zh' || !catalogue.packs.some((item) => String(item?.id || '') === id)) { sendJson(res, 404, { ok: false, error: 'language pack is not listed in the remote catalogue' }); return; }
+      if (!Array.isArray(catalogue?.packs) || id === 'en' || id === 'zh' || !catalogue.packs.slice(0, 64).some((item) => String(item?.id || '') === id)) { sendJson(res, 404, { ok: false, error: 'language pack is not listed in the remote catalogue' }); return; }
       let pack;
       try { pack = await fetchRemoteJson(`${LANGUAGE_REPO_BASE}/${encodeURIComponent(id)}.json`, 10000); } catch (error) { sendJson(res, 502, { ok: false, error: String(error?.message || error) }); return; }
-      const dictionary = pack && pack.dictionary && typeof pack.dictionary === 'object' && !Array.isArray(pack.dictionary) ? pack.dictionary : null;
-      if (!dictionary) { sendJson(res, 502, { ok: false, error: 'invalid language pack format from GitHub' }); return; }
+      const sanitized = securityKernel.sanitizeLocalePack(pack, id);
+      if (!sanitized) { sendJson(res, 502, { ok: false, error: 'invalid language pack format from GitHub' }); return; }
       const dir = languageStorageDir();
       mkdirSync(dir, { recursive: true });
       const record = {
         id,
-        label: typeof pack.label === 'string' && pack.label.trim() ? pack.label.trim().slice(0, 60) : id,
-        fallback: typeof pack.fallback === 'string' && pack.fallback.trim() ? pack.fallback.trim() : 'en',
-        dictionary,
+        label: sanitized.label,
+        fallback: sanitized.fallback || 'en',
+        dictionary: sanitized.dictionary,
       };
-      writeFileSync(join(dir, `${id}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
+      const target = join(dir, `${id}.json`);
+      const tmp = target + '.tmp';
+      try { writeFileSync(tmp, JSON.stringify(record, null, 2) + '\n', 'utf8'); renameSync(tmp, target); }
+      catch { try { unlinkSync(tmp); } catch {} writeFileSync(target, JSON.stringify(record, null, 2) + '\n', 'utf8'); }
       sendJson(res, 200, { ok: true, id, label: record.label, fallback: record.fallback, source: 'github' });
     } catch (error) { sendJson(res, 500, { ok: false, error: error?.message ?? '内部错误' }); }
   };
@@ -1992,6 +2041,7 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
   // Check the latest GitHub release against the current build.
   const updateCheckHandler = async (req, res) => {
     try {
+      if (!guardRoute(req, res, 'remote')) return;
       const method = (req.method || 'GET').toUpperCase();
       if (method !== 'GET' && method !== 'HEAD') { res.setHeader?.('allow', 'GET, HEAD'); sendJson(res, 405, { ok: false, error: '只支持 GET' }); return; }
       const isNewer = (latest) => {
@@ -2008,11 +2058,12 @@ function createRoutes(ctx, activity, readCurrentPrefs, extras = {}) {
       // (covers repositories with no published Release yet and GitHub API rate limits).
       try {
         const info = await fetchRemoteJson('https://api.github.com/repos/xiaobocm/skyline/releases/latest', 8000);
-        const tag = String(info?.tag_name || info?.name || '').replace(/^v/i, '').trim();
+        const tag = String(info?.tag_name || info?.name || '').replace(/^v/i, '').trim().slice(0, 64);
         const latest = tag || SKYLINE_VERSION;
+        const url = securityKernel.safeHttpUrl(info?.html_url, { hosts: ['github.com', 'www.github.com'] }) || `${SKYLINE_REPO_URL}/releases`;
         sendJson(res, 200, {
           ok: true, current: SKYLINE_VERSION, buildDate: SKYLINE_BUILD_DATE, latest, hasUpdate: isNewer(latest),
-          url: String(info?.html_url || `${SKYLINE_REPO_URL}/releases`), name: String(info?.name || tag || ''), publishedAt: String(info?.published_at || ''), source: 'release',
+          url, name: String(info?.name || tag || '').slice(0, 160), publishedAt: String(info?.published_at || '').slice(0, 40), source: 'release',
         });
       } catch (releaseError) {
         try {
@@ -2249,13 +2300,12 @@ export function apply(ctx, config = {}) {
   };
   const refreshDisplay = async (force = false) => {
     if (displayState.polling) return displayState;
-    if (!force && Date.now() - displayState.at < 2500) return displayState;
+    if (!force && Date.now() - displayState.at < 5000) return displayState;
     displayState.polling = true;
     try {
-      const info = await computer.call('info', {}, { timeoutMs: 4000 });
+      const info = await computer.call('info', {}, { timeoutMs: displayState.key ? 4000 : 30000 });
       const next = buildDisplay(info);
       if (next.key && next.key !== 'virtual:0x0' && next.key !== displayState.key) {
-        const had = Boolean(displayState.key);
         displayState.key = next.key; displayState.label = next.label; displayState.displays = next.displays;
         memory.setDisplay(next);
         const prefs = readCurrentPrefs();
@@ -2265,8 +2315,10 @@ export function apply(ctx, config = {}) {
           displayState.noticeText = avail.message || '当前显示器记忆不可用，是否另建一个？';
         } else if (avail.available) displayState.noticeUntil = 0;
       }
+    } catch {} finally {
       displayState.at = Date.now();
-    } catch {} finally { displayState.polling = false; }
+      displayState.polling = false;
+    }
     return displayState;
   };
   const currentTaskText = () => {
@@ -2298,6 +2350,19 @@ export function apply(ctx, config = {}) {
     if (!key) key = process.env.DEEPSEEK_API_KEY || '';
     return key.trim();
   };
+  // Resolving the credential on every reconcile tick is wasteful; cache it and
+  // refresh only when the configured key changes or after a short TTL.
+  const sttKeyState = { sig: '', at: 0, busy: false };
+  const refreshSttKey = (prefs) => {
+    const own = typeof prefs?.sttApiKey === 'string' ? prefs.sttApiKey.trim() : '';
+    const sig = own || 'dsh';
+    const now = Date.now();
+    const ttl = stt.key ? 60000 : 15000;
+    if (sttKeyState.busy) return;
+    if (sttKeyState.sig === sig && now - sttKeyState.at < ttl) return;
+    sttKeyState.sig = sig; sttKeyState.at = now; sttKeyState.busy = true;
+    resolveSttKey().then((k) => { stt.key = k; stt.keyReady = !!k; }, () => {}).finally(() => { sttKeyState.busy = false; });
+  };
   /** Dictation after a real wake: record with VAD, transcribe via DeepSeek, fall back to local recognition. */
   const startCloudDictation = () => {
     if (stt.active) return; // already listening / recognising
@@ -2308,7 +2373,16 @@ export function apply(ctx, config = {}) {
     stt.steps = [];
     pushVoiceStep('正在听你说');
     wake.setListening('');
+    // Never let a dead microphone capture leave dictation stuck in the active state.
+    const captureWatchdog = setTimeout(() => {
+      if (!stt.active || stt.sending) return;
+      stt.active = false;
+      try { recognizer.stopCapture?.(); } catch {}
+      try { wake.cancelVoice(); } catch {}
+    }, 20000);
+    captureWatchdog.unref?.();
     recognizer.onCapture = async (wav) => {
+      clearTimeout(captureWatchdog);
       if (stt.sending) return;
       stt.sending = true;
       try {
@@ -2423,7 +2497,7 @@ export function apply(ctx, config = {}) {
           try { island.configure(prefs.liquidGlass !== false, prefs.islandSound !== false, prefs.glassTransparency); } catch {}
         }
       } else lastStyleKey = '';
-      if (prefs.sttEnabled !== false) resolveSttKey().then((k) => { stt.key = k; stt.keyReady = !!k; }, () => {});
+      if (prefs.sttEnabled !== false) refreshSttKey(prefs);
       if (!island.disposed && !island.running) island.start();
       let voskActive = false;
       try {
@@ -2512,11 +2586,12 @@ export function apply(ctx, config = {}) {
   }, 'dsh-skyline: wake & memory');
 
   ctx.effect(() => () => { try { computer.dispose(); } catch {} }, 'dsh-skyline: computer driver');
-  // Pre-warm the PowerShell worker (startup + C# compile) so the first screenshot is instant.
+  // Pre-warm the PowerShell worker (startup + C# compile) and seed display state
+  // with one shared 'info' call so the first screenshot and Memory binding are fast.
   const warmTimer = setTimeout(() => {
     if (computer.disposed) return;
-    computer.call('info', {}, { timeoutMs: 30000 }).catch(() => {});
-  }, 500);
+    refreshDisplay(true).catch(() => {});
+  }, 180);
   warmTimer.unref?.();
   ctx.effect(() => () => clearTimeout(warmTimer), 'dsh-skyline: computer warm-up');
   const detachActivity = attachActivity(ctx, activity, { onTurnBoundary: (type) => {

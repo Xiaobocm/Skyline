@@ -12,7 +12,7 @@ export const nexa_lite_library = Object.freeze({
   title: 'NexaLite',
   kind: 'external-library-tool-group',
   tools: nexa_lite_tool_names,
-  description: 'Self-written external computer-use library (Lite) exposed as a tool group: JPEG 1920×1200 fast screenshots, early-return watch, memory reuse.',
+  description: 'Self-written external computer-use library (Lite) exposed as a tool group: fast 1280×800 JPEG screenshots, early-return watch, memory reuse.',
 });
 
 /** Build the NexaLite tool group (`nexa_lite_screen`, `nexa_lite_action`, `nexa_lite_memory`). */

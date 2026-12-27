@@ -1,90 +1,71 @@
-# Skyline 1.1.0.0beta — Release Notes
+# Skyline 1.1.0.0 — Release Notes
 
-**Release date:** 2026-12-26
+**Release date:** 2026-12-27
 
-**Version:** `1.1.0.0beta` (package `dsh-skyline@1.1.0-beta`)
+**Version:** `1.1.0.0` (package `dsh-skyline@1.1.0`)
+
+**Security Kernel:** `1.0.0` (updated 2026-12-27)
 
 **Host:** DeepSeek Harness (DSH) `0.3.0-rc.4`
 
 **Platform:** Windows 10 / 11 desktop
 
-Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0beta focuses on faster desktop control, practical Memory controls and two explicit computer workflows.
+Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0 promotes the beta to the stable release line and adds **Security Kernel 1.0.0** together with performance and bug-fix work.
 
 ## Highlights
 
-### 1.1.0.0beta performance update
-- Shell-mode screenshots moved from full-size 2560×1600 PNG to fast 1280×800 JPEG (quality 60), with PNG fallback when JPEG is unavailable. Visual-mode screenshots and watch frames were also reduced for faster transfer.
-- Watch and observe use a lightweight 16×9 signature-only sample when an image is not needed; unchanged observe calls return no image.
-- Watch default sampling is now 100 ms; intermediate sampling avoids image encoding and transfer, then returns one fresh final screenshot.
-- Text paste uses direct Win32 clipboard access instead of the slower Windows Forms wrapper and restores the previous clipboard text.
-- Local warm-worker sample: classic PNG screenshot ~246 ms vs fast JPEG ~89 ms; unchanged observe ~87 ms with no image; click ~3 ms, key ~2 ms and warm text paste ~17–18 ms. These are Skyline worker timings only, not end-to-end model latency.
+### Stable 1.1.0.0 release
+- Promoted `1.1.0.0beta` / `1.1.0-beta` to **`1.1.0.0`** / **`1.1.0`**, build date **2026-12-27**.
+- Regenerated release packages as `Skyline-1.1.0.0*.zip`.
 
-### Faster desktop control
-- Reduced fixed desktop-worker waits for mouse, keyboard, scrolling and paste actions; shortened drag interpolation.
-- Faster screen-watch defaults: 100 ms sampling and a 3-second default observation window.
-- Lower visual-mode image encoding cost and larger fixed-action batches (up to 40 steps).
-- These changes reduce Skyline-side overhead; actual task time still depends on Windows, the target app, DSH tool latency and the selected model.
+### Security Kernel 1.0.0 (updated 2026-12-27)
+- Shared `src/security.js` kernel covering local HTTP routes, memory paths, language packs, remote fetch, secret redaction and desktop actions.
+- Local routes reject cross-origin / cross-site requests, require JSON for writes, enforce request rate limits and return hardened security headers.
+- `/skyline/api/state` masks the transcription API key and other secret-like preference fields.
+- Custom memory folders must be absolute local paths and cannot target roots, system folders, UNC shares or device paths; relocation only persists after success.
+- Language packs must contain bounded, string-only dictionaries; prototype-pollution keys (`__proto__`, `prototype`, `constructor`) are rejected.
+- GitHub requests are limited to allowlisted HTTPS hosts with timeouts, 512 KiB response caps and redirect host checks; speech-to-text refuses redirects and caps responses at 1 MiB so API keys cannot leak through redirects.
+- Desktop actions are audited and rate limited; NUL input is rejected and high-risk lock / secure-attention key combinations (`Win+L`, `Ctrl+Alt+Delete`) are blocked while normal shortcuts stay available.
+- Island loopback channel uses a per-launch token handshake and caps message sizes.
+- Update links are restricted to HTTPS GitHub URLs; the settings page validates URLs before opening a tab.
 
-### Shell and Visual-only workflows
-- **Shell** uses Skyline desktop control and may use shell / bash / PowerShell tools exposed by DSH.
-- **Visual-only** registers screenshot and coordinate-based mouse/keyboard tools; its active prompt prohibits terminal and command-line use.
-- The Visual-only policy does not sandbox unrelated host tools outside Skyline's tool registration surface.
+### Performance optimizations
+- Session activity event dispatch uses a shared event allowlist instead of allocating a Set per event.
+- Transcription credential lookup is cached with TTL and refreshes immediately when the configured key changes.
+- Startup worker warm-up shares a single display `info` call; display polling is throttled to 5 seconds and failed polls back off.
+- The headless bridge polls `/skyline/api/wake` instead of the full `/skyline/api/state` payload.
+- Desktop worker caches JPEG codec lookup and clamps oversized capture/scroll inputs.
+- Fast 1280×800 JPEG screenshots, signature-only watch/observe sampling, 100 ms watch sampling and early watch return remain enabled.
 
-### Liquid-glass desktop island
-- System-level WPF island with real desktop backdrop capture and the compiled `GlassyEffect.ps` shader.
-- Adjustable transparency, wake chime, hide/show and click-through behavior.
+### Bug fixes
+- Fixed v2 memory migration losing data when `activeProfileId` was missing or invalid.
+- Hardened memory profile IDs and app file slugs; Windows reserved device names (for example `CON`) no longer break memory file writes.
+- Added a 20-second dictation capture watchdog so a dead capture cannot leave dictation stuck active.
+- Language-pack installs are validated and written atomically (temp file + rename fallback); invalid JSON shape returns a clear error.
+- Fixed memory-directory request parse errors returning 500 instead of 400/413, and ensured default storage exists before persisting `memory-location.json`.
+- Corrected Nexa tool descriptions to match the real 40-step batch limit and 1280×800 fast JPEG profile.
+- Removed a hard-coded local developer path from the host schemastery lookup fallback.
+- Restored the eight optional language pack JSON files (previous files contained corrupted encoding and failed JSON parsing); all optional packs are now validated by `npm run check`.
 
-### Computer use
-- Resident PowerShell/STA desktop driver: screenshot, click, drag, scroll, type, key and clipboard actions.
-- Only the active Shell or Visual-only workflow is registered at runtime; switching modes swaps the tool set in place. Legacy Nexa skills are cleaned from the DSH profile automatically.
-
-### Voice input with task steering
-- Say “Hey Skyline” / “你好 Skyline” or press the global hotkey, then dictate.
-- When a task is running, the new instruction is submitted in **Steer** mode and inserted directly into the active turn **without interrupting it**. When no task is active, it is queued normally.
-- Offline wake uses Vosk when optional local assets are present, and falls back to Windows `System.Speech`.
-
-### Multi-thread / Super reasoning up to 128 agents
-- Single-thread, Multi-thread and Super modes.
-- New **Max threads** setting for Multi-thread and Super: **1–128**, default **8**.
-- The value is injected into the reasoning prompt and synced with DSH's `subagent.maxActiveSubagents` capacity.
-
-### Memory v3
-- Per-display and per-app JSON + Markdown memory recording coordinates, task routines and action statistics. Settings now provide compact open-folder, change-folder and reset-to-default actions; files remain local and are not included in the release package.
-- Coordinates are stored proportionally to the display dimensions and remapped when the display resolution changes.
-- New routines become verified only when the task finishes successfully; failed and interrupted attempts are removed or rolled back.
-- Memory prompts treat stored routines as historical hints and require fresh visual validation before acting on coordinates.
-- `npm run check` now runs targeted tests for successful-routine verification, failed-attempt rollback, resolution-aware coordinates and memory-folder relocation.
-
-### Two computer workflows
-- **Shell** — use Skyline desktop control and DSH-provided shell tools when available.
-- **Visual-only** — register screenshot and coordinate-based mouse/keyboard tools; the active system prompt prohibits shell, terminal, scripts and command-line tools. Uses `nexa_max_*` with `observe` frame diffing and `batch` action sequences.
-
-### English / Simplified Chinese and optional language packs
-- Only English (`en`) and Simplified Chinese (`zh`) are built into the plugin.
-- Other Skyline-adapted packs are optional GitHub downloads and are not included in the plugin archive.
-- The Skyline settings page has a compact instant English / Chinese switch; downloaded packs appear in DSH's language list without restarting.
-
-### Compact settings page
-- Shorter copy, collapsed advanced sections (Memory, Observation mode, Model channels, Desktop control) and clear primary cards.
-- Language-pack manager, **Check for updates**, footer with joint-development credit (SinoFlare × NexaCloud · Sky Project Team), version `1.1.0.0beta`, build date `2026-12-26` and support contact.
-
-### Release, documentation and licensing
-- `release/` package: installable plugin body, AI installation prompt and language packs.
-- English-default README with a language switcher to 9 translated READMEs, plus a developer guide.
-- First development log entry in Simplified Chinese, an English agent scaling test report (1 / 8 / 64 agents), and an English update log.
-- New **Skyline Source-Available License 1.0**: free for non-commercial use; commercial use, redistribution and listing on any store or distribution site require prior written authorization from the Sky Project Team.
+### Existing features retained
+- **Liquid-glass island** — system-level WPF island with real desktop backdrop capture, adjustable transparency, chime and click-through behavior.
+- **Computer use** — Shell and Visual-only workflows; NexaMax `observe` diffing, `batch` actions and Memory v3.
+- **Voice input with task steering** — active tasks receive dictated instructions in Steer mode without interrupting the running turn.
+- **Multi-thread / Super reasoning** — up to 128 concurrent subagents with `subagent.maxActiveSubagents` synchronization.
+- **Two built-in languages** — English and Simplified Chinese, plus eight optional downloadable packs.
+- **Compact settings page** — language-pack manager, update check and footer with version, build date and Security Kernel version.
 
 ## Release assets
 
 | Asset | Contents |
 |---|---|
-| `Skyline-1.1.0.0beta.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
-| `Skyline-1.1.0.0beta-plugin.zip` | DSH plugin body only (`skyline/`) |
-| `Skyline-1.1.0.0beta-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
+| `Skyline-1.1.0.0.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
+| `Skyline-1.1.0.0-plugin.zip` | DSH plugin body only (`skyline/`) |
+| `Skyline-1.1.0.0-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
 
 ## Installation
 
-1. Extract `Skyline-1.1.0.0beta.zip` (or `Skyline-1.1.0.0beta-plugin.zip`).
+1. Extract `Skyline-1.1.0.0.zip` (or `Skyline-1.1.0.0-plugin.zip`).
 2. Install the plugin body into a DSH profile:
 
    ```powershell
@@ -108,6 +89,7 @@ For source builds: `npm install`, `npm run check`, `npm run build:locales`, `npm
 
 - Skyline is maintained by Xiaobocm with the Sky Project Team; community testing and maintenance are warmly welcomed.
 - Windows desktop only at this time.
+- Security Kernel 1.0.0 is defense-in-depth for Skyline's routes, files and desktop actions; it is not an OS sandbox.
 - The bundled agent scaling benchmark measures task-pool scheduling and CPU throughput with deterministic tasks; it is not a measurement of LLM inference speed or answer quality.
 - Skyline is source-available under a license with restrictions and is not an OSI-approved open-source license.
 

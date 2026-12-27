@@ -455,6 +455,8 @@ window.__ModuleLoader__.load({
 			"footer.updateFailed": "检查更新失败：",
 			"footer.buildDate": "构建日期",
 			"footer.version": "版本信息",
+			"footer.securityKernel": "安全内核",
+			"footer.updated": "更新于",
 			"footer.support": "问题联系：support@sinoflare.com",
 			"language.switcher": "Skyline language / 界面语言",
 			"computer.shell": "使用 Shell",
@@ -836,6 +838,8 @@ window.__ModuleLoader__.load({
 			"footer.updateFailed": "Update check failed: ",
 			"footer.buildDate": "Build date",
 			"footer.version": "Version",
+			"footer.securityKernel": "Security Kernel",
+			"footer.updated": "Updated",
 			"footer.support": "Support: support@sinoflare.com",
 			"language.switcher": "Skyline language",
 			"computer.shell": "Shell workflow",
@@ -853,8 +857,10 @@ window.__ModuleLoader__.load({
 		const ENTRY = "dsh-skyline";
 		const NS = "settings.dshSkyline";
 		const PI_AI_NS = "llm-pi-ai";
-		const APP_VERSION = "1.1.0.0beta";
-		const BUILD_DATE = "2026-12-26";
+		const APP_VERSION = "1.1.0.0";
+		const BUILD_DATE = "2026-12-27";
+		const SECURITY_KERNEL_VERSION = "1.0.0";
+		const SECURITY_KERNEL_UPDATED = "2026-12-27";
 		const REPO_URL = "https://github.com/xiaobocm/skyline";
 		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 100, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
 		const HOTKEYS = ["Ctrl+Alt+Space", "Ctrl+Alt+K", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+W", "F9"];
@@ -2135,10 +2141,10 @@ window.__ModuleLoader__.load({
 					if (disposed) return;
 					try {
 						if (typeof document === "undefined" || !document.hidden) {
-							const res = await fetch("/skyline/api/state", { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
+							const res = await fetch("/skyline/api/wake", { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
 							if (res.ok) {
 								const data = await res.json();
-								const w = data && data.ok ? data.wake : null;
+								const w = data && data.ok ? (data.wake || data) : null;
 								if (w && w.action && typeof w.action.id === "number") {
 									if (lastActionRef.current === null) lastActionRef.current = w.action.id;
 									else if (w.action.id > lastActionRef.current) {
@@ -2322,7 +2328,13 @@ window.__ModuleLoader__.load({
 					setUpdateInfo({ state: d && d.hasUpdate ? "found" : "latest", latest: (d && d.latest) || "", url: (d && d.url) || REPO_URL + "/releases" });
 				}, (error) => setUpdateInfo({ state: "failed", error: (error && error.message) || String(error) })).finally(() => setUpdateBusy(false));
 			};
-			const openRepo = (url) => { try { window.open(url || REPO_URL, "_blank", "noopener,noreferrer"); } catch {} };
+			const openRepo = (url) => {
+				try {
+					const target = new URL(String(url || REPO_URL), window.location.href);
+					if (target.protocol !== "https:" && target.protocol !== "http:") return;
+					window.open(target.toString(), "_blank", "noopener,noreferrer");
+				} catch {}
+			};
 			useEffect(() => {
 				let disposed = false;
 				const pull = () => { Promise.resolve().then(() => api.getWake()).then((d) => { if (!disposed) setWakeInfo(d); }, () => {}); };
@@ -2638,6 +2650,8 @@ window.__ModuleLoader__.load({
 						h("span", null, t("footer.version") + " " + APP_VERSION),
 						h("span", null, "·"),
 						h("span", null, t("footer.buildDate") + " " + BUILD_DATE),
+						h("span", null, "·"),
+						h("span", null, t("footer.securityKernel") + " " + SECURITY_KERNEL_VERSION + " · " + t("footer.updated") + " " + SECURITY_KERNEL_UPDATED),
 						h("span", null, "·"),
 						h("a", { href: "mailto:support@sinoflare.com" }, t("footer.support")))));
 		}
