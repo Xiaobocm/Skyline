@@ -1604,7 +1604,7 @@ const MULTI_MODEL_MAX_CHANNELS = 12;
 const MULTI_MODEL_NOTE_MAX = 120;
 const CHANNEL_USE_RULES = [
   { tag: '编程/代码', re: /(代码|编程|开发|程序|调试|debug|code|coding|program|dev|python|javascript|typescript|java|c\+\+|rust|golang|sql|前端|后端|脚本)/i },
-  { tag: '调研/检索', re: /(调研|检索|搜索|研究|资料|文献|分析|research|search|web|investigat|analy)/i },
+  { tag: '调研/检索', re: /(调研|检索|搜索|研究|资料|文献|research|search|web|investigat)/i },
   { tag: '视觉/图像', re: /(视觉|图像|图片|截图|识图|看图|界面|ocr|vision|image|screenshot|picture|ui)/i },
   { tag: '写作/翻译', re: /(写作|文案|总结|摘要|翻译|润色|文章|write|writing|copy|summar|translat|polish)/i },
   { tag: '数学/推理', re: /(数学|计算|推理|逻辑|复杂|规划|math|reason|logic|plan|complex)/i },

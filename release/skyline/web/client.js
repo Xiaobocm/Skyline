@@ -972,7 +972,7 @@ window.__ModuleLoader__.load({
 		const MULTI_MODEL_NOTE_MAX = 120;
 		const USE_RULES = [
 			["use.code", /(代码|编程|开发|程序|调试|debug|code|coding|program|dev|python|javascript|typescript|java|c\+\+|rust|golang|sql|前端|后端|脚本)/i],
-			["use.research", /(调研|检索|搜索|研究|资料|文献|分析|research|search|web|investigat|analy)/i],
+			["use.research", /(调研|检索|搜索|研究|资料|文献|research|search|web|investigat)/i],
 			["use.vision", /(视觉|图像|图片|截图|识图|看图|界面|ocr|vision|image|screenshot|picture|ui)/i],
 			["use.write", /(写作|文案|总结|摘要|翻译|润色|文章|write|writing|copy|summar|translat|polish)/i],
 			["use.reason", /(数学|计算|推理|逻辑|复杂|规划|math|reason|logic|plan|complex)/i],
@@ -2298,6 +2298,8 @@ window.__ModuleLoader__.load({
 		}
 
 		function MultiModelCard({ t, v, groups, ready, setPref, activeLane, dshDefault }) {
+			const multiHeadStyle = { alignItems: "flex-start", flexWrap: "nowrap" };
+			const multiTitleStyle = { flex: "1 1 auto" };
 			const stored = String(v("multiModelChannels") || "[]");
 			const [channels, setChannels] = useState(() => parseMultiChannels(stored));
 			const lastSynced = useRef(stored);
@@ -2333,8 +2335,8 @@ window.__ModuleLoader__.load({
 					: t("multi.mainFallback"));
 			const groupList = (groups || []).filter((g) => g && g.id);
 			return h("div", { className: "sky-card" },
-				h("div", { className: "sky-card-head" },
-					h("div", { className: "sky-card-title" },
+				h("div", { className: "sky-card-head", style: multiHeadStyle },
+					h("div", { className: "sky-card-title", style: multiTitleStyle },
 						h("div", { className: "sky-flex" },
 							h("h3", { className: "sky-h3" }, t("sec.multiModel")),
 							h(Badge, { tone: "warn" }, t("multi.beta"))),
