@@ -15,7 +15,7 @@ PROMPT.md         This installation prompt
 RELEASE_NOTES.md  English release notes for this version
 ```
 
-Skyline version: `1.1.0.0` (package version `1.1.0`). Build date: 2026-12-27. Security Kernel: `1.0.0` (updated 2026-12-27).
+Skyline version: `1.1.0.0` (package version `1.1.0`). Build date: 2026-12-29. Security Kernel: `1.0.0` (updated 2026-12-27).
 Supported host: Windows 10 / 11 with DeepSeek Harness `0.3.0-rc.4`.
 
 ## Step 1 — Check prerequisites
@@ -78,7 +78,7 @@ These large files are **not** included in the release package. If they are missi
 3. Confirm the page shows:
     - the Skyline settings cards (Thinking logic, Shell / Visual-only computer workflow, Island & sound, Wake Skyline, language switcher and collapsed advanced sections);
    - the footer credit **“Jointly developed by SinoFlare and NexaCloud · Sky Project Team”** (localized in the UI language);
-    - version **`1.1.0.0`**, build date **`2026-12-27`**, and Security Kernel **`1.0.0`** updated **`2026-12-27`**;
+    - version **`1.1.0.0`**, build date **`2026-12-29`**, and Security Kernel **`1.0.0`** updated **`2026-12-27`**;
    - buttons **Open project on GitHub** and **Check for updates**.
 4. If the page does not appear, check that:
    - DSH version is `0.3.0-rc.4`;

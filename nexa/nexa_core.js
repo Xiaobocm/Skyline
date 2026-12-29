@@ -36,6 +36,10 @@ const MAX_TYPE_CHARS = 20000;
 const MAX_WAIT_MS = 10000;
 const MAX_WATCH_SECONDS = 30;
 const MAX_BATCH_STEPS = 40;
+const MIN_WATCH_INTERVAL_MS = 50;
+const DEFAULT_WATCH_INTERVAL_MS = 60;
+const WATCH_BURST_INTERVAL_MS = 50;
+const WATCH_SETTLE_MS = 100;
 
 const NEXA_PROFILES = {
   classic: {
@@ -140,7 +144,7 @@ function nexa_outputDefinition() {
 function nexa_prefsSummary(prefs) {
   const p = prefs && typeof prefs === 'object' ? prefs : {};
   const ws = Number.isFinite(Number(p.watchSeconds)) ? Number(p.watchSeconds) : 3;
-  const wi = Number.isFinite(Number(p.watchIntervalMs)) ? Number(p.watchIntervalMs) : 100;
+  const wi = Number.isFinite(Number(p.watchIntervalMs)) ? Number(p.watchIntervalMs) : DEFAULT_WATCH_INTERVAL_MS;
   return { p, ws, wi };
 }
 
@@ -158,7 +162,7 @@ function nexa_buildClassicDescription(prefs, toolName) {
   lines.push('- type：在当前键盘焦点处输入 text（支持中文、换行、符号；通过剪贴板粘贴实现）。输入前先用 click 点中目标输入框。');
   lines.push('- key：按一次组合键，如 Enter、Tab、Esc、Backspace、Delete、Up/Down/Left/Right、Home、End、PageUp、PageDown、F2、Ctrl+A、Ctrl+C、Ctrl+V、Ctrl+Z、Ctrl+S、Alt+Tab、Alt+F4、Win+R；repeat 可重复 1-30 次。');
   lines.push('- wait：等待 ms 毫秒（0-10000），用于等页面加载或动画结束。');
-  lines.push(`- watch（盯屏）：在 seconds 秒（1-30，默认 ${ws}；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（100-2000，默认 ${wi}）自动采样屏幕，只有画面发生明显变化才记为一次变化；采样只读画面签名、不传图，变化稳定约 0.18 秒立即提前返回最新画面与变化时间线，最长等待 seconds 秒。比连续多次 screenshot 省 token、省时间。`);
+  lines.push(`- watch（盯屏）：在 seconds 秒（1-30，默认 ${ws}；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（50-2000，默认 ${wi}）自动采样屏幕，只有画面发生明显变化才记为一次变化；采样只读画面签名、不传图，变化后自动加速采样并在稳定约 0.1 秒立即返回最新画面与变化时间线，最长等待 seconds 秒。比连续多次 screenshot 省 token、省时间。`);
   lines.push('- memory（记忆）：command=show 返回当前显示器的应用记忆与任务套路（常用应用、点击区域、耗时、坐标）；command=note 附加一条备注（note=文字）；command=clear 清空当前显示器记忆。');
   lines.push('建议节奏：先看记忆、直接操作已知位置；需要确认或等待变化时用 watch；只有首次进入陌生界面才 screenshot。坐标要落在目标控件中心；输入文字或快捷键前确认焦点窗口。');
   lines.push(`当前偏好：watch 默认 ${ws} 秒、每 ${wi} ms 采样一次（显式传入 seconds / intervalMs 可覆盖）。`);
@@ -195,7 +199,7 @@ function nexa_toolDescriptions(prefs, variant) {
     'action 取值：',
     `- screenshot：截取整个虚拟桌面（所有显示器）并返回快速 JPEG 图片（${NEXA_PROFILES[variant].shot.w}×${NEXA_PROFILES[variant].shot.h}，部署不支持 JPEG 时自动回退 PNG）。${coordRule}`,
     ...(isMax ? ['- observe：先读取画面签名与上次观察比较；只有画面有明显变化（或首次 / force=true）才截图返回图片与变化区域，没有变化时只返回文字、不传图，节省 token 与时间。'] : []),
-    `- watch（盯屏）：在 seconds 秒（1-30，默认最多 ${Math.min(3, ws)}；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（100-2000，默认 ${wi}）自动采样屏幕，采样只读画面签名、不传图；只有画面明显变化才记为一次变化，变化稳定约 0.18 秒立即提前返回最新画面与变化时间线，最长等待 seconds 秒。`,
+    `- watch（盯屏）：在 seconds 秒（1-30，默认最多 ${Math.min(3, ws)}；建议等待界面变化时用 1-3 秒）内每 intervalMs 毫秒（50-2000，默认 ${wi}）自动采样屏幕，采样只读画面签名、不传图；只有画面明显变化才记为一次变化，变化后自动加速采样并在稳定约 0.1 秒立即返回最新画面与变化时间线，最长等待 seconds 秒。`,
     `配套工具：鼠标键盘操作用 \`${prefix}_action\`${isMax ? `，连续多步用 \`${prefix}_batch\`` : ''}，记忆用 \`${prefix}_memory\`。`,
     `当前偏好：watch 默认最多 ${Math.min(3, ws)} 秒、每 ${wi} ms 采样一次（显式传 seconds / intervalMs 可覆盖）。`,
     captureNote,
@@ -253,8 +257,8 @@ function nexa_classicParameters() {
         enum: NEXA_BASE_ACTIONS,
         description: '要执行的桌面动作：screenshot / watch / click / double_click / right_click / move / drag / scroll / type / key / wait / memory',
       },
-      seconds: { type: 'number', description: 'watch 动作的观察时长（秒，1-30，默认 5）。' },
-      intervalMs: { type: 'integer', description: 'watch 动作的采样间隔（毫秒，150-2000，默认 300）。' },
+      seconds: { type: 'number', description: 'watch 动作的观察时长（秒，1-30，默认 3）。' },
+      intervalMs: { type: 'integer', description: 'watch 动作的采样间隔（毫秒，50-2000，默认 60）。' },
       command: { type: 'string', enum: ['show', 'clear', 'note'], description: 'memory 动作的子命令：show（默认）查看记忆、clear 清空、note 追加备注。' },
       note: { type: 'string', description: 'memory 动作 command=note 时要记录的备注文字（不超过 200 字）。' },
       x: { type: 'number', description: '图片坐标 x（像素，相对于最近一次 screenshot 的左上角）。click、double_click、right_click、move、drag 的起点需要；scroll 可选。' },
@@ -284,7 +288,7 @@ function nexa_screenParameters(variant) {
         : '观察动作：screenshot 高速截图 / watch 盯屏等待变化',
     },
     seconds: { type: 'number', description: 'watch 动作的最长观察时长（秒，1-30；默认最多 3 秒，建议 1-3 秒）。' },
-    intervalMs: { type: 'integer', description: 'watch 动作的采样间隔（毫秒，150-2000，默认 300）。' },
+    intervalMs: { type: 'integer', description: 'watch 动作的采样间隔（毫秒，50-2000，默认 60）。' },
   };
   if (isMax) properties.force = { type: 'boolean', description: 'observe 时即使画面与上次相同也强制返回图片（默认 false）。' };
   return { type: 'object', additionalProperties: false, required: ['action'], properties };
@@ -419,10 +423,10 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     };
   }
 
-  async function capture(signal, spec) {
+  async function capture(signal, spec, reuseLast = false) {
     const budget = imageBudget();
     const fmt = pickFormat(spec, budget);
-    const shot = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: budget.maxBytes, signal, format: fmt.format, quality: fmt.quality });
+    const shot = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: budget.maxBytes, signal, format: fmt.format, quality: fmt.quality, reuseLast });
     noteShot(shot);
     return { shot, budget };
   }
@@ -493,7 +497,9 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         screenHeight: Number(sample?.originalHeight || 0),
       };
     }
-    const { shot, budget } = await capture(signal, profile.shot);
+    // The signature sample above already captured the current desktop frame; encode
+    // that cached frame instead of paying for a second full-screen capture.
+    const { shot, budget } = await capture(signal, profile.shot, true);
     noteSig(shot);
     const lead = !prevSig
       ? ['NexaMax observe：首次观察，返回当前画面。']
@@ -508,7 +514,7 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     const wp = (() => { try { return readPrefsFn(); } catch { return {}; } })();
     const watchFallback = variant === 'classic' ? (Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 3) : Math.min(3, Number.isFinite(Number(wp.watchSeconds)) ? Number(wp.watchSeconds) : 3);
     const seconds = Math.max(1, Math.min(MAX_WATCH_SECONDS, Math.round(nexa_argNumber(args, 'seconds', { required: false, fallback: watchFallback }))));
-    const interval = Math.max(100, Math.min(2000, Math.round(nexa_argNumber(args, 'intervalMs', { required: false, fallback: Number.isFinite(Number(wp.watchIntervalMs)) ? Number(wp.watchIntervalMs) : 100 }))));
+    const interval = Math.max(MIN_WATCH_INTERVAL_MS, Math.min(2000, Math.round(nexa_argNumber(args, 'intervalMs', { required: false, fallback: Number.isFinite(Number(wp.watchIntervalMs)) ? Number(wp.watchIntervalMs) : DEFAULT_WATCH_INTERVAL_MS }))));
     const { attachments, byteCap, maxBytes, allowPng, allowJpeg } = imageBudget();
     const spec = profile.watch;
     const fmt = pickFormat(spec, { allowPng, allowJpeg });
@@ -528,16 +534,19 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         const diff = sigDiff(prevSig, sig);
         if (diff.score >= 8) {
           changes += 1; lastChangeAt = now; lastRegion = diff.region; prevSig = sig.slice(); stableSince = now;
-        } else if (changes > 0 && stableSince > 0 && now - stableSince >= 180) {
+        } else if (changes > 0 && stableSince > 0 && now - stableSince >= WATCH_SETTLE_MS) {
           // A meaningful change was detected and the screen has settled: return early instead of waiting out the whole window.
           break;
         }
       }
-      const wait = Math.max(0, interval - (now - sampleStarted));
-      if (now + wait + 60 > deadline) break;
+      // Change-gated adaptive cadence: keep the configured idle interval, then
+      // switch to a fast 50 ms burst while the screen is changing so settle is confirmed quickly.
+      const cadence = changes > 0 ? WATCH_BURST_INTERVAL_MS : interval;
+      const wait = Math.max(0, cadence - (now - sampleStarted));
+      if (now + wait + 25 > deadline) break;
       await delay(wait, signal);
     }
-    const last = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: Math.min(maxBytes, 4 * 1024 * 1024), signal, format: fmt.format, quality: fmt.quality });
+    const last = await computer.screenshot({ maxWidth: spec.w, maxHeight: spec.h, maxBytes: Math.min(maxBytes, 4 * 1024 * 1024), signal, format: fmt.format, quality: fmt.quality, reuseLast: true });
     noteShot(last);
     noteSig(last);
     const image = await attachShot(last, attachments, byteCap);

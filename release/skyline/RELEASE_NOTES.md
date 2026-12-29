@@ -1,6 +1,6 @@
 # Skyline 1.1.0.0 — Release Notes
 
-**Release date:** 2026-12-27
+**Release date:** 2026-12-29 (stable build 2026-12-27, capture-pipeline update 2026-12-29)
 
 **Version:** `1.1.0.0` (package `dsh-skyline@1.1.0`)
 
@@ -10,12 +10,32 @@
 
 **Platform:** Windows 10 / 11 desktop
 
-Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0 promotes the beta to the stable release line and adds **Security Kernel 1.0.0** together with performance and bug-fix work.
+Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0 promotes the beta to the stable release line, adds **Security Kernel 1.0.0**, and is updated with a faster capture/observation pipeline inspired by change-gated screen streaming.
 
 ## Highlights
 
+### Faster capture pipeline (2026-12-29)
+- **COLORONCOLOR desktop readback** — roughly 2× faster GDI capture than HALFTONE while keeping the 16×9 signature consistent across screenshot and observation paths.
+- **Cached latest frame** — `observe` on changed screens and `watch`'s final screenshot encode the frame already captured for the signature instead of paying for a second full-desktop capture; a 2-second freshness check and automatic fallback to a fresh capture keep it safe.
+- **Adaptive watch cadence** — default sampling is now **60 ms** (range `50–2000 ms`, settings options from `50 ms`), switching to a **50 ms burst** while changes are in flight and returning after a **100 ms** stable window (was 180 ms).
+- **Faster worker transport** — signature responses are emitted as direct JSON instead of `ConvertTo-Json`, and local VAD end-of-speech now uses **700 ms** trailing silence (was 900 ms).
+- **Local benchmark** — added `npm run bench:speed` (`scripts/benchmark-speed.mjs`) with optional `--json` output.
+- Local warm-worker measurements on a 2880×1800 desktop:
+
+| Operation | Before (2026-12-27) | After (2026-12-29) |
+|---|---:|---:|
+| Signature sample 1280×800 | ~114 ms | ~63 ms |
+| Signature sample 1024×640 | ~104 ms | ~59 ms |
+| Fast JPEG 1280×800 q60 screenshot | ~121 ms | ~73 ms |
+| Fast JPEG 1024×640 q54 screenshot | ~119 ms | ~71 ms |
+| Signature + cached JPEG 1024×640 | ~104 + 119 ms (two captures) | ~81 ms |
+| `observe` unchanged | ~87 ms | ~57 ms |
+| `watch` 1 s @ 60 ms | 9 samples in ~1.0 s | 12–15 samples in 0.8–1.0 s |
+
+These numbers cover Skyline's local worker and Nexa observation path only; they exclude model inference, DSH scheduling and network time.
+
 ### Stable 1.1.0.0 release
-- Promoted `1.1.0.0beta` / `1.1.0-beta` to **`1.1.0.0`** / **`1.1.0`**, build date **2026-12-27**.
+- Promoted `1.1.0.0beta` / `1.1.0-beta` to **`1.1.0.0`** / **`1.1.0`**, initial stable build **2026-12-27**, capture-pipeline update **2026-12-29**.
 - Regenerated release packages as `Skyline-1.1.0.0*.zip`.
 
 ### Security Kernel 1.0.0 (updated 2026-12-27)
@@ -35,7 +55,7 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 - Startup worker warm-up shares a single display `info` call; display polling is throttled to 5 seconds and failed polls back off.
 - The headless bridge polls `/skyline/api/wake` instead of the full `/skyline/api/state` payload.
 - Desktop worker caches JPEG codec lookup and clamps oversized capture/scroll inputs.
-- Fast 1280×800 JPEG screenshots, signature-only watch/observe sampling, 100 ms watch sampling and early watch return remain enabled.
+- Fast 1280×800 JPEG screenshots, signature-only watch/observe sampling, cached observation frames, adaptive 60 ms watch sampling and 100 ms early settle remain enabled.
 
 ### Bug fixes
 - Fixed v2 memory migration losing data when `activeProfileId` was missing or invalid.

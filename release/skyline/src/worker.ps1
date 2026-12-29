@@ -59,6 +59,40 @@ public static class SkylineNative
     private static int lastOriginY = 0;
     private static bool hasShot = false;
     private static ImageCodecInfo jpegCodec = null;
+    private static Bitmap lastFrameBitmap = null;
+    private static int lastFrameWidth = 0;
+    private static int lastFrameHeight = 0;
+    private static double lastFrameScale = 1.0;
+    private static int lastFrameOriginX = 0;
+    private static int lastFrameOriginY = 0;
+    private static int lastFrameOriginalWidth = 0;
+    private static int lastFrameOriginalHeight = 0;
+    private static int lastFrameTick = 0;
+
+    private static void RememberFrame(Bitmap bitmap, int width, int height, double scale, int vx, int vy, int vw, int vh)
+    {
+        Bitmap old = lastFrameBitmap;
+        lastFrameBitmap = bitmap;
+        lastFrameWidth = width;
+        lastFrameHeight = height;
+        lastFrameScale = scale;
+        lastFrameOriginX = vx;
+        lastFrameOriginY = vy;
+        lastFrameOriginalWidth = vw;
+        lastFrameOriginalHeight = vh;
+        lastFrameTick = Environment.TickCount;
+        if (old != null && !ReferenceEquals(old, bitmap))
+        {
+            try { old.Dispose(); } catch { }
+        }
+    }
+
+    public static bool HasRecentFrame()
+    {
+        if (lastFrameBitmap == null) return false;
+        int age = unchecked(Environment.TickCount - lastFrameTick);
+        return age >= 0 && age <= 2000;
+    }
 
     private static void ClampCaptureOptions(ref int maxWidth, ref int maxHeight, ref int maxBytes)
     {
@@ -144,7 +178,10 @@ public static class SkylineNative
                 IntPtr hdcSrc = GetDC(IntPtr.Zero);
                 try
                 {
-                    SetStretchBltMode(hdcDst, 4);
+                    // COLORONCOLOR (3) is roughly 2x faster than HALFTONE for full-desktop
+                    // readback and keeps the 16x9 signature consistent between screenshot
+                    // and signature calls.
+                    SetStretchBltMode(hdcDst, 3);
                     bool ok = StretchBlt(hdcDst, 0, 0, w, h, hdcSrc, vs[0], vs[1], vs[2], vs[3], 0x00CC0020 | 0x40000000);
                     if (!ok) throw new InvalidOperationException("desktop capture failed (BitBlt failed)");
                 }
@@ -179,9 +216,17 @@ public static class SkylineNative
         width = Math.Max(1, (int)Math.Round((double)vw * s));
         height = Math.Max(1, (int)Math.Round((double)vh * s));
         scale = (double)width / (double)vw;
-        using (Bitmap captured = CaptureDesktop(width, height))
+        Bitmap captured = CaptureDesktop(width, height);
+        try
         {
-            return ReadLuma(captured);
+            int[] luma = ReadLuma(captured);
+            RememberFrame(captured, width, height, scale, vx, vy, vw, vh);
+            captured = null;
+            return luma;
+        }
+        finally
+        {
+            if (captured != null) captured.Dispose();
         }
     }
 
@@ -249,6 +294,29 @@ public static class SkylineNative
         lastOriginX = vx;
         lastOriginY = vy;
         hasShot = true;
+        return Convert.ToBase64String(bytes);
+    }
+
+    public static string CaptureLast(int maxBytes, out int width, out int height, out double scale, out int originalWidth, out int originalHeight, out int screenX, out int screenY, out string signature, string format, int quality)
+    {
+        width = 0; height = 0; scale = 1.0; originalWidth = 0; originalHeight = 0; screenX = 0; screenY = 0; signature = "";
+        if (!HasRecentFrame()) return null;
+        if (maxBytes <= 0) maxBytes = 6291456;
+        if (maxBytes > 16777216) maxBytes = 16777216;
+        width = lastFrameWidth;
+        height = lastFrameHeight;
+        scale = lastFrameScale;
+        originalWidth = lastFrameOriginalWidth;
+        originalHeight = lastFrameOriginalHeight;
+        screenX = lastFrameOriginX;
+        screenY = lastFrameOriginY;
+        byte[] bytes = EncodeImage(lastFrameBitmap, format, quality);
+        if (bytes == null || bytes.Length > maxBytes) return null;
+        lastScale = scale;
+        lastOriginX = screenX;
+        lastOriginY = screenY;
+        hasShot = true;
+        signature = LumaToString(ReadLuma(lastFrameBitmap));
         return Convert.ToBase64String(bytes);
     }
 
@@ -632,9 +700,17 @@ while ($true) {
         $maxBytes = To-Int (Get-Arg $a 'maxBytes' 6291456) 'maxBytes'
         $fmt = [string](Get-Arg $a 'format' 'png')
         $quality = To-Int (Get-Arg $a 'quality' 82) 'quality'
+        $reuse = $false
+        try { $reuse = [bool](Get-Arg $a 'reuseLast' $false) } catch { $reuse = $false }
         $w = 0; $h = 0; $scale = 1.0; $ow = 0; $oh = 0; $ox = 0; $oy = 0
         $sig = ''
-        $b64 = [SkylineNative]::Capture($maxWidth, $maxHeight, $maxBytes, [ref]$w, [ref]$h, [ref]$scale, [ref]$ow, [ref]$oh, [ref]$ox, [ref]$oy, [ref]$sig, $fmt, $quality)
+        $b64 = ''
+        if ($reuse -and [SkylineNative]::HasRecentFrame()) {
+          $b64 = [SkylineNative]::CaptureLast($maxBytes, [ref]$w, [ref]$h, [ref]$scale, [ref]$ow, [ref]$oh, [ref]$ox, [ref]$oy, [ref]$sig, $fmt, $quality)
+        }
+        if ([string]::IsNullOrEmpty($b64)) {
+          $b64 = [SkylineNative]::Capture($maxWidth, $maxHeight, $maxBytes, [ref]$w, [ref]$h, [ref]$scale, [ref]$ow, [ref]$oh, [ref]$ox, [ref]$oy, [ref]$sig, $fmt, $quality)
+        }
         $fg = [SkylineNative]::ForegroundTitle()
         $fgB64 = ''
         if ($fg.Length -gt 0) { $fgB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($fg)) }
@@ -656,7 +732,10 @@ while ($true) {
         $app = [SkylineNative]::ForegroundApp()
         $appB64 = ''
         if ($app.Length -gt 0) { $appB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($app)) }
-        $result = [ordered]@{ signature = @($sig); width = $w; height = $h; scale = $scale; originalWidth = $ow; originalHeight = $oh; screenX = $ox; screenY = $oy; foregroundB64 = $fgB64; foregroundAppB64 = $appB64 }
+        $sc = $scale.ToString([Globalization.CultureInfo]::InvariantCulture)
+        $sigText = (@($sig) -join ',')
+        Write-Line ($mark + '{"type":"result","id":' + $id + ',"ok":true,"data":{"signature":[' + $sigText + '],"width":' + $w + ',"height":' + $h + ',"scale":' + $sc + ',"originalWidth":' + $ow + ',"originalHeight":' + $oh + ',"screenX":' + $ox + ',"screenY":' + $oy + ',"foregroundB64":"' + $fgB64 + '","foregroundAppB64":"' + $appB64 + '"}}')
+        continue
       }
       'move' {
         $x = To-Int (Get-Arg $a 'x') 'x'

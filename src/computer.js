@@ -280,6 +280,7 @@ export class Computer {
       maxBytes: options.maxBytes ?? 6 * 1024 * 1024,
       format,
       quality,
+      reuseLast: options.reuseLast === true,
     }, { signal: options.signal, timeoutMs: options.timeoutMs ?? 20000 });
     const buffer = Buffer.from(String(data.base64 || ''), 'base64');
     const validPng = buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47;

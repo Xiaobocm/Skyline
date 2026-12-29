@@ -234,7 +234,7 @@ export class LocalRecognizer {
       const now = Date.now();
       if (this.db > -46) { this.capSpeech = true; this.capLastVoice = now; }
       const dur = now - this.capStart;
-      if ((this.capSpeech && now - this.capLastVoice > 900) || (!this.capSpeech && dur > 4500) || dur > 14000) {
+      if ((this.capSpeech && now - this.capLastVoice > 700) || (!this.capSpeech && dur > 3500) || dur > 14000) {
         const chunks = this.capChunks, speech = this.capSpeech;
         this.capturing = false; this.capChunks = [];
         let wav = null;

@@ -58,7 +58,7 @@ export const DEFAULT_PREFS = Object.freeze({
   voiceWake: true,
   hotkey: 'Ctrl+Alt+Space',
   watchSeconds: 3,
-  watchIntervalMs: 100,
+  watchIntervalMs: 60,
   islandDurationMs: 5600,
   capsuleShowElapsed: true,
   capsuleShowSessions: true,
@@ -124,7 +124,7 @@ export const Config = z ? z.object({
   voiceWake: z.boolean().default(true).description('本地语音唤醒（Hey Skyline / 你好 Skyline，不联网）').volatile(),
   hotkey: z.string().default('Ctrl+Alt+Space').description('唤醒 Skyline 的全局快捷键').volatile(),
   watchSeconds: z.number().min(1).max(30).default(3).description('盯屏默认观察时长（秒）').volatile(),
-  watchIntervalMs: z.number().min(100).max(2000).default(100).description('盯屏采样间隔（毫秒）').volatile(),
+  watchIntervalMs: z.number().min(50).max(2000).default(60).description('盯屏采样间隔（毫秒）').volatile(),
   islandDurationMs: z.number().min(1500).max(20000).default(5600).description('唤醒后灵动岛停留时长（毫秒）').volatile(),
   capsuleShowElapsed: z.boolean().default(true).description('胶囊显示任务用时').volatile(),
   capsuleShowSessions: z.boolean().default(true).description('胶囊面板显示最近会话').volatile(),
@@ -152,7 +152,7 @@ export function readPrefs(config = {}) {
   const num = (value, min, max, fallback) => { const n = Number(value); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback; };
   prefs.glassTransparency = num(prefs.glassTransparency, 0, 100, DEFAULT_PREFS.glassTransparency);
   prefs.watchSeconds = num(prefs.watchSeconds, 1, 30, DEFAULT_PREFS.watchSeconds);
-  prefs.watchIntervalMs = num(prefs.watchIntervalMs, 100, 2000, DEFAULT_PREFS.watchIntervalMs);
+  prefs.watchIntervalMs = num(prefs.watchIntervalMs, 50, 2000, DEFAULT_PREFS.watchIntervalMs);
   prefs.islandDurationMs = num(prefs.islandDurationMs, 1500, 20000, DEFAULT_PREFS.islandDurationMs);
   if (!POSITIONS.includes(prefs.position)) prefs.position = DEFAULT_PREFS.position;
   if (!LANES.includes(prefs.activeLane)) prefs.activeLane = DEFAULT_PREFS.activeLane;
@@ -1657,7 +1657,7 @@ const LANGUAGE_PACKS_PATH = '/skyline/api/language-packs';
 const LANGUAGE_PACKS_INSTALL_PATH = '/skyline/api/language-packs/install';
 const UPDATE_CHECK_PATH = '/skyline/api/update-check';
 const SKYLINE_VERSION = '1.1.0.0';
-const SKYLINE_BUILD_DATE = '2026-12-27';
+const SKYLINE_BUILD_DATE = '2026-12-29';
 const SKYLINE_SECURITY_KERNEL_VERSION = SECURITY_KERNEL_VERSION;
 const SKYLINE_SECURITY_KERNEL_UPDATED = SECURITY_KERNEL_UPDATED;
 const SKYLINE_REPO_URL = 'https://github.com/xiaobocm/skyline';
