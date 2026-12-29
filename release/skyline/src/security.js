@@ -1,5 +1,5 @@
 /**
- * Skyline Security Kernel 1.0.0 (updated 2026-12-27).
+ * Skyline Security Kernel 1.1.0 (updated 2026-12-29).
  *
  * A small, dependency-free policy layer shared by the host plugin, the Nexa
  * computer-use runtime and the release tooling:
@@ -17,8 +17,8 @@
 import { homedir } from 'node:os';
 import { isAbsolute, normalize, parse as parsePath, resolve } from 'node:path';
 
-export const SECURITY_KERNEL_VERSION = '1.0.0';
-export const SECURITY_KERNEL_UPDATED = '2026-12-27';
+export const SECURITY_KERNEL_VERSION = '1.1.0';
+export const SECURITY_KERNEL_UPDATED = '2026-12-29';
 
 const LOCALE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 const PROFILE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -33,6 +33,8 @@ const SECRET_MASK = '••••••••';
 const DANGEROUS_KEYS = new Set([
   'l+win',
   'alt+ctrl+delete',
+  'alt+ctrl+end',
+  'b+ctrl+shift+win',
 ]);
 
 const KEY_ALIASES = {
@@ -123,6 +125,9 @@ export class SecurityKernel {
       'x-frame-options': 'DENY',
       'referrer-policy': 'no-referrer',
       'cross-origin-resource-policy': 'same-origin',
+      'cross-origin-opener-policy': 'same-origin',
+      'x-permitted-cross-domain-policies': 'none',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
       'permissions-policy': 'camera=(), microphone=(), geolocation=()',
     };
   }
@@ -184,6 +189,11 @@ export class SecurityKernel {
     if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const contentType = firstHeader(headers['content-type']).toLowerCase().split(';')[0].trim();
       if (contentType !== 'application/json') return deny(415, '写操作只接受 application/json');
+      const declaredLength = Number(firstHeader(headers['content-length']));
+      const maxBodyBytes = Number.isFinite(Number(options.maxBodyBytes)) ? Number(options.maxBodyBytes) : 256 * 1024;
+      if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
+        return deny(413, '请求体过大', 'payload-too-large');
+      }
     }
 
     const bucket = options.bucket || (method === 'GET' || method === 'HEAD' ? 'read' : 'write');
@@ -285,6 +295,18 @@ export class SecurityKernel {
   }
 
   /* ------------------------------------------------------------ locale packs */
+
+  /** Sanitize free text that will be injected into a prompt as quoted reference data. */
+  sanitizePromptField(value, max = 120) {
+    if (typeof value !== 'string') return '';
+    return value
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
+      .replace(/[\x00-\x1f\x7f]/g, ' ')
+      .replace(/`+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, Math.max(1, Number(max) || 120));
+  }
 
   sanitizeLocaleId(id) {
     const value = String(id ?? '');

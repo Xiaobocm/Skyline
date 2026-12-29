@@ -919,10 +919,10 @@ window.__ModuleLoader__.load({
 		const ENTRY = "dsh-skyline";
 		const NS = "settings.dshSkyline";
 		const PI_AI_NS = "llm-pi-ai";
-		const APP_VERSION = "1.1.0.0";
+		const APP_VERSION = "1.2.0.0Beta";
 		const BUILD_DATE = "2026-12-29";
-		const SECURITY_KERNEL_VERSION = "1.0.0";
-		const SECURITY_KERNEL_UPDATED = "2026-12-27";
+		const SECURITY_KERNEL_VERSION = "1.1.0";
+		const SECURITY_KERNEL_UPDATED = "2026-12-29";
 		const REPO_URL = "https://github.com/xiaobocm/skyline";
 		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, multiModelEnabled: false, multiModelChannels: "[]", appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 60, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
 		const HOTKEYS = ["Ctrl+Alt+Space", "Ctrl+Alt+K", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+W", "F9"];

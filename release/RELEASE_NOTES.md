@@ -1,21 +1,27 @@
-# Skyline 1.1.0.0 — Release Notes
+# Skyline 1.2.0.0Beta — Release Notes
 
-**Release date:** 2026-12-29 (stable build 2026-12-27, capture-pipeline update 2026-12-29)
+**Release date:** 2026-12-29
 
-**Version:** `1.1.0.0` (package `dsh-skyline@1.1.0`)
+**Version:** `1.2.0.0Beta` (package `dsh-skyline@1.2.0-beta`)
 
-**Security Kernel:** `1.0.0` (updated 2026-12-27)
+**Security Kernel:** `1.1.0` (updated 2026-12-29)
 
 **Host:** DeepSeek Harness (DSH) `0.3.0-rc.4`
 
 **Platform:** Windows 10 / 11 desktop
 
-Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version 1.1.0.0 promotes the beta to the stable release line, adds **Security Kernel 1.0.0**, and is updated with a faster capture/observation pipeline inspired by change-gated screen streaming.
+Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF island, real computer use, voice input that steers running tasks, and multi-agent reasoning that scales up to 128 agents. Version **1.2.0.0Beta** adds the explicit **multi-model strategy enable/disable switch**, channel purpose routing, and **Security Kernel 1.1.0**.
 
 ## Highlights
 
+### Skyline 1.2.0.0Beta (2026-12-29)
+- Version bumped to **`1.2.0.0Beta`** / **`dsh-skyline@1.2.0-beta`**; release archives renamed to `Skyline-1.2.0.0Beta*.zip`.
+- **Multi-model strategy (Beta) toggle** — the settings card now exposes a clear enable/disable switch (`multiModelEnabled`, default off); channels are kept while off and re-applied when enabled.
+- **Security Kernel 1.1.0 (updated 2026-12-29)** — prompt-data sanitization for channel notes, quoted routing data explicitly marked as non-instruction, hardened CSP/COOP/XDCP response headers, early 413 guard for oversized JSON writes, and an expanded desktop key denylist (`Win+L`, `Ctrl+Alt+Delete`, `Ctrl+Alt+End`, `Win+Ctrl+Shift+B`).
+- Retains the faster capture pipeline, multi-model Super-Agent-style routing, Security Kernel route/path/locale/URL protections, Voice Steer, Memory v3 and 128-agent capacity from 1.1.0.0.
+
 ### Multi-model strategy (Beta) (2026-12-29)
-- Added a **Multi-model strategy (Beta)** card in **Settings → Skyline**.
+- Added a **Multi-model strategy (Beta)** card in **Settings → Skyline** with an explicit enable/disable switch.
 - The **main model / primary channel** is the active thinking lane configured above (or DSH's current default model); it plans, splits work, reviews and merges results as the Lead agent.
 - Add up to **12 specialist channels** with provider, model, optional reasoning effort and a **purpose note**; Chinese/English note keywords are recognised into use tags (coding, research, vision, writing, reasoning, fast, local, voice).
 - The live system prompt directs Super-Agent-style delegation through DSH `subagent` / `subagent_fork` with explicit `provider`, `model` and `reasoning_effort`, while keeping desktop input exclusive to the main agent.
@@ -43,20 +49,16 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 
 These numbers cover Skyline's local worker and Nexa observation path only; they exclude model inference, DSH scheduling and network time.
 
-### Stable 1.1.0.0 release
-- Promoted `1.1.0.0beta` / `1.1.0-beta` to **`1.1.0.0`** / **`1.1.0`**, initial stable build **2026-12-27**, capture-pipeline update **2026-12-29**.
-- Regenerated release packages as `Skyline-1.1.0.0*.zip`.
+### Previous 1.1.0.0 lineage
+- Includes the 2026-12-27 stable release (Security Kernel 1.0.0, memory/language-pack fixes) and the 2026-12-29 capture-pipeline optimization (COLORONCOLOR readback, cached-frame reuse, adaptive watch and speed benchmark).
 
-### Security Kernel 1.0.0 (updated 2026-12-27)
-- Shared `src/security.js` kernel covering local HTTP routes, memory paths, language packs, remote fetch, secret redaction and desktop actions.
-- Local routes reject cross-origin / cross-site requests, require JSON for writes, enforce request rate limits and return hardened security headers.
-- `/skyline/api/state` masks the transcription API key and other secret-like preference fields.
-- Custom memory folders must be absolute local paths and cannot target roots, system folders, UNC shares or device paths; relocation only persists after success.
-- Language packs must contain bounded, string-only dictionaries; prototype-pollution keys (`__proto__`, `prototype`, `constructor`) are rejected.
-- GitHub requests are limited to allowlisted HTTPS hosts with timeouts, 512 KiB response caps and redirect host checks; speech-to-text refuses redirects and caps responses at 1 MiB so API keys cannot leak through redirects.
-- Desktop actions are audited and rate limited; NUL input is rejected and high-risk lock / secure-attention key combinations (`Win+L`, `Ctrl+Alt+Delete`) are blocked while normal shortcuts stay available.
-- Island loopback channel uses a per-launch token handshake and caps message sizes.
-- Update links are restricted to HTTPS GitHub URLs; the settings page validates URLs before opening a tab.
+### Security Kernel 1.1.0 (updated 2026-12-29)
+- Shared `src/security.js` kernel covering local HTTP routes, memory paths, language packs, remote fetch, secret redaction, prompt data and desktop actions.
+- **Prompt-data sanitization** — channel notes and prompt fields strip control/zero-width/bidi characters and backticks; notes are quoted and marked as routing data, not instructions.
+- **Hardened headers** — `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cross-Origin-Opener-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none` plus existing nosniff / frame-deny / referrer / CORP / permissions headers.
+- **Early body-size guard** — mutating requests declaring `Content-Length` above 256 KiB are rejected with HTTP 413 before route handling.
+- **Expanded desktop key denylist** — blocks `Win+L`, `Ctrl+Alt+Delete`, `Ctrl+Alt+End` and `Win+Ctrl+Shift+B` while keeping normal shortcuts.
+- Retains Security Kernel 1.0.0 protections: same-origin JSON-only routes, rate limits, secret redaction, memory path validation, locale sanitization, allowlisted HTTPS fetch with redirect checks, speech-to-text redirect/size caps, island token handshake and update-link validation.
 
 ### Performance optimizations
 - Session activity event dispatch uses a shared event allowlist instead of allocating a Set per event.
@@ -88,13 +90,13 @@ These numbers cover Skyline's local worker and Nexa observation path only; they 
 
 | Asset | Contents |
 |---|---|
-| `Skyline-1.1.0.0.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
-| `Skyline-1.1.0.0-plugin.zip` | DSH plugin body only (`skyline/`) |
-| `Skyline-1.1.0.0-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
+| `Skyline-1.2.0.0Beta.zip` | Complete package: `skyline/`, built-in `language/`, optional `language-packs/`, `update_log/`, `PROMPT.md`, and `RELEASE_NOTES.md` |
+| `Skyline-1.2.0.0Beta-plugin.zip` | DSH plugin body only (`skyline/`) |
+| `Skyline-1.2.0.0Beta-language.zip` | Built-in English / Simplified Chinese packs and eight optional packs |
 
 ## Installation
 
-1. Extract `Skyline-1.1.0.0.zip` (or `Skyline-1.1.0.0-plugin.zip`).
+1. Extract `Skyline-1.2.0.0Beta.zip` (or `Skyline-1.2.0.0Beta-plugin.zip`).
 2. Install the plugin body into a DSH profile:
 
    ```powershell
@@ -118,7 +120,7 @@ For source builds: `npm install`, `npm run check`, `npm run build:locales`, `npm
 
 - Skyline is maintained by Xiaobocm with the Sky Project Team; community testing and maintenance are warmly welcomed.
 - Windows desktop only at this time.
-- Security Kernel 1.0.0 is defense-in-depth for Skyline's routes, files and desktop actions; it is not an OS sandbox.
+- Security Kernel 1.1.0 is defense-in-depth for Skyline's routes, files, prompts and desktop actions; it is not an OS sandbox.
 - The bundled agent scaling benchmark measures task-pool scheduling and CPU throughput with deterministic tasks; it is not a measurement of LLM inference speed or answer quality.
 - Skyline is source-available under a license with restrictions and is not an OSI-approved open-source license.
 
