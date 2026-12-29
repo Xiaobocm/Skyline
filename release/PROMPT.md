@@ -76,7 +76,7 @@ These large files are **not** included in the release package. If they are missi
 1. Ask the user to restart DeepSeek Harness (or reload its web UI) so the plugin loads.
 2. In DSH, open **Account menu → Settings → Skyline** (or the equivalent in the user's UI language).
 3. Confirm the page shows:
-    - the Skyline settings cards (Thinking logic, Shell / Visual-only computer workflow, Island & sound, Wake Skyline, language switcher and collapsed advanced sections);
+    - the Skyline settings cards (Thinking logic, Multi-model strategy Beta, Shell / Visual-only computer workflow, Island & sound, Wake Skyline, language switcher and collapsed advanced sections);
    - the footer credit **“Jointly developed by SinoFlare and NexaCloud · Sky Project Team”** (localized in the UI language);
     - version **`1.1.0.0`**, build date **`2026-12-29`**, and Security Kernel **`1.0.0`** updated **`2026-12-27`**;
    - buttons **Open project on GitHub** and **Check for updates**.

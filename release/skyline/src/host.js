@@ -53,6 +53,8 @@ export const DEFAULT_PREFS = Object.freeze({
   thinkingLevel: 'short',
   reasoningMode: 'single',
   maxAgents: 8,
+  multiModelEnabled: false,
+  multiModelChannels: '[]',
   appMode: 'nexamax',
   wakeEnabled: true,
   voiceWake: true,
@@ -119,6 +121,8 @@ export const Config = z ? z.object({
   thinkingLevel: choice(['short', 'long', 'max'], 'short').description('思考逻辑：短思考链（默认，最快）/ 长思考 / 超长思考').volatile(),
   reasoningMode: choice(['single', 'multi', 'super'], 'single').description('多线程推理逻辑：单线程 / 多线程 / Super（主智能体拆分任务并指导多个子智能体，最后汇总）').volatile(),
   maxAgents: z.number().min(1).max(128).step(1).default(8).description('多线程 / Super 最大线程数（并行子智能体上限，默认 8，最高 128）').volatile(),
+  multiModelEnabled: z.boolean().default(false).description('多模型策略（Beta）：主模型按用途调度多个模型渠道分工合作').volatile(),
+  multiModelChannels: z.string().default('[]').description('多模型策略（Beta）渠道 JSON 列表（provider/model/effort/note/enabled）').volatile(),
   appMode: choice(['normal', 'nexalite', 'nexamax'], 'nexamax').description('旧版兼容字段；电脑模式由 computerMode 控制').volatile(),
   wakeEnabled: z.boolean().default(true).description('启用 Skyline 唤醒（全局快捷键与本地语音）').volatile(),
   voiceWake: z.boolean().default(true).description('本地语音唤醒（Hey Skyline / 你好 Skyline，不联网）').volatile(),
@@ -148,7 +152,7 @@ export function readPrefs(config = {}) {
     const value = readValue(config[key]);
     prefs[key] = value === undefined || value === null ? DEFAULT_PREFS[key] : value;
   }
-  for (const key of ['enabled', 'reduceMotion', 'compactIdle', 'memoryEnabled', 'liquidGlass', 'islandSound', 'wakeEnabled', 'voiceWake', 'capsuleShowElapsed', 'capsuleShowSessions', 'autoPinComputerSessions', 'sttEnabled']) prefs[key] = bool(prefs[key]);
+  for (const key of ['enabled', 'reduceMotion', 'compactIdle', 'memoryEnabled', 'liquidGlass', 'islandSound', 'wakeEnabled', 'voiceWake', 'capsuleShowElapsed', 'capsuleShowSessions', 'autoPinComputerSessions', 'sttEnabled', 'multiModelEnabled']) prefs[key] = bool(prefs[key]);
   const num = (value, min, max, fallback) => { const n = Number(value); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback; };
   prefs.glassTransparency = num(prefs.glassTransparency, 0, 100, DEFAULT_PREFS.glassTransparency);
   prefs.watchSeconds = num(prefs.watchSeconds, 1, 30, DEFAULT_PREFS.watchSeconds);
@@ -162,7 +166,7 @@ export function readPrefs(config = {}) {
   prefs.maxAgents = num(prefs.maxAgents, 1, 128, DEFAULT_PREFS.maxAgents);
   if (!['shell', 'visual'].includes(prefs.computerMode)) prefs.computerMode = DEFAULT_PREFS.computerMode;
   if (!['auto', 'vosk', 'system'].includes(prefs.wakeEngine)) prefs.wakeEngine = 'auto';
-  const MAX_PREF = { fastProvider: 128, fastModel: 256, fastEffort: 64, deepProvider: 128, deepModel: 256, deepEffort: 64, computerSessionId: 200, memoryDir: 1024, hotkey: 40, sttModel: 120, sttLanguage: 16, sttApiKey: 512, micDevice: 8 };
+  const MAX_PREF = { fastProvider: 128, fastModel: 256, fastEffort: 64, deepProvider: 128, deepModel: 256, deepEffort: 64, computerSessionId: 200, memoryDir: 1024, hotkey: 40, sttModel: 120, sttLanguage: 16, sttApiKey: 512, micDevice: 8, multiModelChannels: 32768 };
   for (const [key, max] of Object.entries(MAX_PREF)) {
     prefs[key] = typeof prefs[key] === 'string' ? prefs[key].trim().slice(0, max) : '';
   }
@@ -1596,12 +1600,91 @@ function attachActivity(ctx, activity, hooks = {}) {
 // Reasoning / sub-agent policy (dynamic system prompt)
 // ---------------------------------------------------------------------------
 
+const MULTI_MODEL_MAX_CHANNELS = 12;
+const MULTI_MODEL_NOTE_MAX = 120;
+const CHANNEL_USE_RULES = [
+  { tag: '编程/代码', re: /(代码|编程|开发|程序|调试|debug|code|coding|program|dev|python|javascript|typescript|java|c\+\+|rust|golang|sql|前端|后端|脚本)/i },
+  { tag: '调研/检索', re: /(调研|检索|搜索|研究|资料|文献|分析|research|search|web|investigat|analy)/i },
+  { tag: '视觉/图像', re: /(视觉|图像|图片|截图|识图|看图|界面|ocr|vision|image|screenshot|picture|ui)/i },
+  { tag: '写作/翻译', re: /(写作|文案|总结|摘要|翻译|润色|文章|write|writing|copy|summar|translat|polish)/i },
+  { tag: '数学/推理', re: /(数学|计算|推理|逻辑|复杂|规划|math|reason|logic|plan|complex)/i },
+  { tag: '快速/轻量', re: /(快速|轻量|简单|低成本|fast|light|quick|cheap|lite|mini|flash)/i },
+  { tag: '本地/隐私', re: /(本地|离线|隐私|私有|内网|local|offline|privacy|private|ollama|lmstudio|vllm)/i },
+  { tag: '语音/多模态', re: /(语音|音频|听写|多模态|audio|voice|speech|multimodal|omni)/i },
+];
+
+/** Recognise purpose tags from a channel note (Chinese and English keywords). */
+export function recognizeChannelUses(note) {
+  const text = String(note || '');
+  if (!text.trim()) return [];
+  const tags = [];
+  for (const rule of CHANNEL_USE_RULES) {
+    if (rule.re.test(text) && !tags.includes(rule.tag)) tags.push(rule.tag);
+  }
+  return tags;
+}
+
+/** Parse and sanitize the beta multi-model channel list from a JSON string or array. */
+export function parseMultiModelChannels(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return [];
+    try { list = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list.slice(0, MULTI_MODEL_MAX_CHANNELS)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const provider = typeof item.provider === 'string' ? item.provider.trim().slice(0, 128) : '';
+    const model = typeof item.model === 'string' ? item.model.trim().slice(0, 256) : '';
+    if (!provider || !model) continue;
+    const effortRaw = item.effort ?? item.reasoningEffort ?? '';
+    const effort = typeof effortRaw === 'string' ? effortRaw.trim().slice(0, 64) : '';
+    const note = typeof item.note === 'string'
+      ? item.note.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MULTI_MODEL_NOTE_MAX)
+      : '';
+    out.push({
+      id: typeof item.id === 'string' ? item.id.slice(0, 64) : '',
+      provider,
+      model,
+      effort,
+      note,
+      enabled: item.enabled !== false,
+      uses: recognizeChannelUses(note),
+    });
+  }
+  return out;
+}
+
+/** Unique provider/model routes for DSH subagent model-selection authorization. */
+export function multiModelRoutes(channels) {
+  const seen = new Set();
+  const routes = [];
+  for (const channel of channels || []) {
+    if (!channel || channel.enabled === false || !channel.provider || !channel.model) continue;
+    const key = `${channel.provider}\0${channel.model}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    routes.push({ provider: channel.provider, model: channel.model });
+  }
+  return routes;
+}
+
 /** Dynamic Skyline reasoning / sub-agent / computer-use policy section for the system prompt. */
-export function buildReasoningSection(prefs) {
+export function buildReasoningSection(prefs, extras = {}) {
   const mode = ['single', 'multi', 'super'].includes(prefs?.reasoningMode) ? prefs.reasoningMode : 'single';
   const toolGroup = prefs?.computerMode === 'visual' ? 'nexa_max_*' : 'skyline_computer';
   const maxAgents = Math.max(1, Math.min(128, Number.isFinite(Number(prefs?.maxAgents)) ? Math.round(Number(prefs.maxAgents)) : 8));
   const computerMode = prefs?.computerMode === 'visual' ? 'visual' : 'shell';
+  const channels = parseMultiModelChannels(prefs?.multiModelChannels).filter((channel) => channel.enabled !== false);
+  const multiActive = prefs?.multiModelEnabled === true && channels.length > 0;
+  const activeLane = prefs?.activeLane === 'deep' ? 'deep' : 'fast';
+  const mainProvider = typeof prefs?.[activeLane + 'Provider'] === 'string' ? prefs[activeLane + 'Provider'].trim() : '';
+  const mainModel = typeof prefs?.[activeLane + 'Model'] === 'string' ? prefs[activeLane + 'Model'].trim() : '';
+  const mainEffort = typeof prefs?.[activeLane + 'Effort'] === 'string' ? prefs[activeLane + 'Effort'].trim() : '';
+  const mainLabel = mainProvider && mainModel
+    ? `${mainProvider}/${mainModel}${mainEffort ? `（reasoningEffort=${mainEffort}）` : ''}`
+    : '当前会话主模型（DSH 默认 / 上方主渠道）';
   const lines = [];
   lines.push('## Skyline 思考与协作逻辑');
   lines.push(`- 当前电脑模式：${computerMode === 'visual' ? '纯视觉（仅截图与坐标操作）' : 'Shell（桌面工具 + 可用的 DSH 命令工具）'}；严格按该模式使用工具。`);
@@ -1623,8 +1706,27 @@ export function buildReasoningSection(prefs) {
     lines.push('- 汇总：所有子智能体完成后，由你统一回收、去重、交叉验证、补齐遗漏并输出最终答案；关键结论必须以你核验后的结果为准。');
     lines.push(`- 桌面只有一套鼠标键盘：默认只有你（Lead）调用当前桌面工具组（\`${toolGroup}\`）并保持连续高速执行；子智能体只做不碰桌面的并行工作（调研、读文件、规划、分析、校验等）。以桌面操作为主的任务由你直接连续操作，避免多个智能体争抢鼠标键盘。`);
     lines.push('- 简单任务不要过度编排，直接快速完成；Super 模式用于需要并行拆解与统一汇总的复杂任务。');
+  } else if (multiActive) {
+    lines.push(`- 当前推理模式：单线程 + 多模型策略（Beta），最大线程数：${maxAgents}。由你（主模型）像 Super Agent 一样拆解任务、调度专业模型子代理并统一汇总。`);
   } else {
     lines.push('- 当前推理模式：单线程。全部推理与工具调用由你自己完成，不调用 `subagent` / `subagent_fork` / `workflow` 等委派编排工具；简单任务直接快速执行。');
+  }
+  if (multiActive) {
+    lines.push('## 多模型策略（Beta）');
+    lines.push(`- 主模型 / 主渠道：${mainLabel}。你是主智能体 Lead，负责理解目标、拆解任务、选择渠道、审查结果和最终汇总；桌面鼠标键盘始终由你操作。`);
+    lines.push(`- 可用专业渠道（同一时刻最多 ${maxAgents} 个子智能体并行，任务多时按波次分批启动）：`);
+    channels.forEach((channel, index) => {
+      const effort = channel.effort ? `，reasoning_effort=${channel.effort}` : '';
+      const note = channel.note ? `用途备注：${channel.note}` : '用途备注：未填写';
+      const uses = channel.uses.length ? channel.uses.join('、') : '通用';
+      lines.push(`  ${index + 1}. ${channel.provider}/${channel.model}${effort} — ${note}；识别用途：${uses}`);
+    });
+    lines.push('- 分工合作方式（类似 Super Agent）：主模型先判断任务是否可并行或需要专业能力；需要时把子任务分配给“用途备注/识别用途”最匹配的渠道。启动子代理时在 `subagent`（需要继承当前会话上下文时用 `subagent_fork`）调用中显式传入 `provider`、`model`；渠道配置了思考强度时再传 `reasoning_effort`。把彼此独立的子任务放在同一条 assistant 消息里并行启动，每个子任务的提示词写清目标、范围、输入、交付物、输出格式和验收标准。');
+    lines.push('- 主模型保留核心推理、任务编排、结果核验和最终汇总；简单子任务或无需特定渠道时可直接由主模型完成，或省略 `provider`/`model` 让子代理继承主模型。子代理只做不碰桌面的工作，不得抢占桌面工具。');
+    lines.push('- 如果当前会话没有 `subagent` / `subagent_fork` 工具，或调用返回 `MODEL_SELECTION_DISABLED`、`MODEL_ROUTE_NOT_ALLOWED` 等模型选择不可用错误，不要反复重试：改由主模型直接完成，或只使用省略模型参数、继承主模型的子代理。');
+    if (extras.multiModelReady === false) {
+      lines.push('- 注意：宿主当前未能授权子智能体模型选择（DSH 设置同步不可用），不要把多模型渠道当作可用子代理路由；必要时全部由主模型完成。');
+    }
   }
   return lines.join('\n');
 }
@@ -2466,13 +2568,18 @@ export function apply(ctx, config = {}) {
   };
   let syncSkylineTools = () => {};
   let lastAgentCapacityKey = '';
-  /** Align DSH's subagent pool capacity with Skyline's maxAgents (1..128) whenever multi-thread or Super mode is active. */
+  const multiModelState = { ready: null };
+  const multiModelSync = { key: '', wasEnabled: false, inFlight: false, retryAt: 0 };
+  const multiModelActive = (prefs) => prefs?.multiModelEnabled === true
+    && parseMultiModelChannels(prefs?.multiModelChannels).some((channel) => channel.enabled !== false && channel.provider && channel.model);
+  /** Align DSH's subagent pool capacity with Skyline's maxAgents (1..128) whenever multi-thread, Super or multi-model mode is active. */
   const syncSubagentCapacity = async (prefs) => {
     try {
       const mode = prefs?.reasoningMode === 'super' ? 'super' : prefs?.reasoningMode === 'multi' ? 'multi' : 'single';
-      if (mode === 'single') { lastAgentCapacityKey = ''; return; }
+      const multi = multiModelActive(prefs);
+      if (mode === 'single' && !multi) { lastAgentCapacityKey = ''; return; }
       const desired = Math.max(1, Math.min(128, Math.round(Number(prefs.maxAgents) || 8)));
-      const key = `${mode}:${desired}`;
+      const key = `${mode}:${multi ? 1 : 0}:${desired}`;
       if (key === lastAgentCapacityKey) return;
       const settings = (ctx.get && ctx.get('settings')) ?? ctx.settings;
       if (!settings || typeof settings.describe !== 'function' || typeof settings.update !== 'function') return;
@@ -2483,12 +2590,65 @@ export function apply(ctx, config = {}) {
       lastAgentCapacityKey = key;
     } catch { lastAgentCapacityKey = ''; }
   };
+  /**
+   * Authorize Skyline's multi-model channels in DSH's subagent model selection
+   * (the same setting used by DSH's Subagent settings page). Only touches DSH
+   * when the beta strategy has been enabled at least once; disabling Skyline's
+   * strategy switches the DSH authorisation off again.
+   */
+  const syncMultiModelSelection = async (prefs) => {
+    const enabled = prefs?.multiModelEnabled === true;
+    const channels = parseMultiModelChannels(prefs?.multiModelChannels).filter((channel) => channel.enabled !== false);
+    const routes = multiModelRoutes(channels);
+    const wantEnable = enabled && routes.length > 0;
+    if (!wantEnable && !multiModelSync.wasEnabled) { multiModelState.ready = null; return; }
+    const key = wantEnable ? routes.map((route) => `${route.provider}\0${route.model}`).join('|') : 'disabled';
+    if (multiModelSync.inFlight) return;
+    if (key === multiModelSync.key) {
+      if (multiModelState.ready === wantEnable && multiModelSync.retryAt === 0) return;
+      if (multiModelSync.retryAt && Date.now() < multiModelSync.retryAt) return;
+    }
+    const settings = (ctx.get && ctx.get('settings')) ?? ctx.settings;
+    if (!settings || typeof settings.describe !== 'function' || (typeof settings.mutate !== 'function' && typeof settings.update !== 'function')) {
+      multiModelState.ready = false;
+      multiModelSync.key = key;
+      multiModelSync.wasEnabled = wantEnable;
+      multiModelSync.retryAt = Date.now() + 15000;
+      return;
+    }
+    multiModelSync.inFlight = true;
+    try {
+      const ns = 'subagent-model-selection-settings';
+      const row = (settings.describe({ redactSecrets: false }) || []).find((item) => item && item.ns === ns);
+      if (!row) throw new Error('subagent model selection settings unavailable');
+      const ops = wantEnable
+        ? [
+          { op: 'set', path: ['enabled'], value: true },
+          { op: 'set', path: ['allowedModels'], value: routes.map((route) => ({ provider: route.provider, model: route.model })) },
+        ]
+        : [{ op: 'set', path: ['enabled'], value: false }];
+      if (typeof settings.mutate === 'function') await settings.mutate(ns, ops, row.revision);
+      else await settings.update(ns, wantEnable ? { enabled: true, allowedModels: ops[1].value } : { enabled: false });
+      multiModelSync.key = key;
+      multiModelSync.wasEnabled = wantEnable;
+      multiModelSync.retryAt = 0;
+      multiModelState.ready = wantEnable;
+    } catch {
+      multiModelState.ready = false;
+      multiModelSync.key = key;
+      multiModelSync.wasEnabled = wantEnable;
+      multiModelSync.retryAt = Date.now() + 15000;
+    } finally {
+      multiModelSync.inFlight = false;
+    }
+  };
   let lastStyleKey = '';
   const reconcileWake = () => {
     try {
       const prefs = readCurrentPrefs();
       try { syncSkylineTools(); } catch {}
       try { syncSubagentCapacity(prefs).catch(() => {}); } catch {}
+      try { syncMultiModelSelection(prefs).catch(() => {}); } catch {}
       try { refreshDisplay(); } catch {}
       if (island.ready) {
         const styleKey = `${prefs.liquidGlass !== false ? 1 : 0}${prefs.islandSound !== false ? 1 : 0}|${prefs.glassTransparency}`;
@@ -2610,7 +2770,7 @@ export function apply(ctx, config = {}) {
       const section = {
         name: 'dsh-skyline:reasoning',
         order: 3250,
-        text: () => buildReasoningSection(readCurrentPrefs()),
+        text: () => buildReasoningSection(readCurrentPrefs(), { multiModelReady: multiModelState.ready }),
         interpolate: false,
         replacement: 'Skyline 思考与协作规则已更新（推理模式或应用层发生变化），请按最新规则执行。',
         retirement: 'Skyline 思考与协作规则已停用。',

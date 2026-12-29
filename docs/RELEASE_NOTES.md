@@ -14,6 +14,15 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 
 ## Highlights
 
+### Multi-model strategy (Beta) (2026-12-29)
+- Added a **Multi-model strategy (Beta)** card in **Settings → Skyline**.
+- The **main model / primary channel** is the active thinking lane configured above (or DSH's current default model); it plans, splits work, reviews and merges results as the Lead agent.
+- Add up to **12 specialist channels** with provider, model, optional reasoning effort and a **purpose note**; Chinese/English note keywords are recognised into use tags (coding, research, vision, writing, reasoning, fast, local, voice).
+- The live system prompt directs Super-Agent-style delegation through DSH `subagent` / `subagent_fork` with explicit `provider`, `model` and `reasoning_effort`, while keeping desktop input exclusive to the main agent.
+- Channel routes are synchronized into DSH's `subagent-model-selection-settings` authorization (conflict-safe `settings.mutate`); disabling the strategy turns authorization off without touching unrelated DSH defaults.
+- Graceful fallback: missing delegation tools or `MODEL_SELECTION_DISABLED` / `MODEL_ROUTE_NOT_ALLOWED` errors tell the main model to finish directly or use default subagents inheriting the main model.
+- `npm run test:multi-model` (included in `npm run check`) validates channel parsing, note recognition, route de-duplication, config normalisation and prompt generation.
+
 ### Faster capture pipeline (2026-12-29)
 - **COLORONCOLOR desktop readback** — roughly 2× faster GDI capture than HALFTONE while keeping the 16×9 signature consistent across screenshot and observation paths.
 - **Cached latest frame** — `observe` on changed screens and `watch`'s final screenshot encode the frame already captured for the signature instead of paying for a second full-desktop capture; a 2-second freshness check and automatic fallback to a fresh capture keep it safe.

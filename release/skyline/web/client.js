@@ -431,6 +431,37 @@ window.__ModuleLoader__.load({
 			"app.nexamaxHint": "外部库 nexa_max 工具组：高清截图、observe 对比与 batch 批量动作。",
 			"reason.maxAgents": "最大线程数",
 			"reason.maxAgentsHint": "多线程 / Super 最大并行子智能体数（默认 8，最高 128）",
+			"sec.multiModel": "多模型策略",
+			"multi.beta": "Beta（测试版）",
+			"multi.hint": "主模型 = 上方当前启用的思考通道（或 DSH 默认模型）。添加专业渠道并填写用途备注；系统会识别备注用途，由主模型像 Super Agent 一样分工调用。",
+			"multi.enabled": "启用多模型策略（Beta）",
+			"multi.offHint": "策略未启用；渠道会保留，可随时开启。",
+			"multi.main": "主模型 / 主渠道",
+			"multi.mainCurrent": "上方当前通道",
+			"multi.mainFallback": "DSH 当前 / 默认模型",
+			"multi.mainHint": "主模型负责规划，把匹配的子任务交给专业渠道，并核验汇总结果。",
+			"multi.channels": "专业渠道",
+			"multi.channel": "渠道",
+			"multi.add": "+ 添加渠道",
+			"multi.remove": "移除渠道",
+			"multi.incomplete": "请选择提供方和模型",
+			"multi.effortDefault": "思考强度：默认",
+			"multi.note": "用途备注（自动识别）",
+			"multi.notePlaceholder": "例如：代码审查、资料调研、视觉理解、快速总结",
+			"multi.recognized": "识别用途",
+			"multi.none": "还没有渠道。添加一个或多个模型用于分工合作。",
+			"multi.max": "最多 12 个渠道。",
+			"multi.provider": "提供方",
+			"multi.model": "模型",
+			"multi.effort": "思考强度",
+			"use.code": "编程/代码",
+			"use.research": "调研/检索",
+			"use.vision": "视觉/图像",
+			"use.write": "写作/翻译",
+			"use.reason": "数学/推理",
+			"use.fast": "快速/轻量",
+			"use.local": "本地/隐私",
+			"use.voice": "语音/多模态",
 			"mem.more": "详细信息（套路与 Markdown）",
 			"stt.advanced": "听写与语音转写设置",
 			"langPacks.title": "语言包",
@@ -814,6 +845,37 @@ window.__ModuleLoader__.load({
 			"app.nexamaxHint": "External library nexa_max tool group: high-res screenshots, observe diff and batch actions.",
 			"reason.maxAgents": "Max threads",
 			"reason.maxAgentsHint": "Maximum concurrent subagents in Multi-thread / Super mode (default 8, max 128)",
+			"sec.multiModel": "Multi-model strategy",
+			"multi.beta": "Beta",
+			"multi.hint": "Main model = the active thinking lane above (or DSH default model). Add specialist channels with a purpose note; Skyline recognises the note and routes subtasks in a Super-Agent-style division of work.",
+			"multi.enabled": "Enable multi-model strategy (Beta)",
+			"multi.offHint": "Strategy is off; channels are kept and can be enabled at any time.",
+			"multi.main": "Main model / primary channel",
+			"multi.mainCurrent": "Active lane above",
+			"multi.mainFallback": "DSH current / default model",
+			"multi.mainHint": "The main model plans, delegates matching subtasks to specialist channels, verifies and merges the results.",
+			"multi.channels": "Specialist channels",
+			"multi.channel": "Channel",
+			"multi.add": "+ Add channel",
+			"multi.remove": "Remove channel",
+			"multi.incomplete": "Choose provider and model",
+			"multi.effortDefault": "Reasoning: default",
+			"multi.note": "Purpose note (recognised)",
+			"multi.notePlaceholder": "e.g. code review, research, vision, fast summaries",
+			"multi.recognized": "Recognised uses",
+			"multi.none": "No channels yet. Add one or more models to delegate specialised work.",
+			"multi.max": "Up to 12 channels.",
+			"multi.provider": "Provider",
+			"multi.model": "Model",
+			"multi.effort": "Reasoning effort",
+			"use.code": "Coding",
+			"use.research": "Research",
+			"use.vision": "Vision",
+			"use.write": "Writing",
+			"use.reason": "Reasoning",
+			"use.fast": "Fast / Lite",
+			"use.local": "Local / Private",
+			"use.voice": "Voice / Multimodal",
 			"mem.more": "Details (routines & Markdown)",
 			"stt.advanced": "Dictation & transcription settings",
 			"langPacks.title": "Language packs",
@@ -862,7 +924,7 @@ window.__ModuleLoader__.load({
 		const SECURITY_KERNEL_VERSION = "1.0.0";
 		const SECURITY_KERNEL_UPDATED = "2026-12-27";
 		const REPO_URL = "https://github.com/xiaobocm/skyline";
-		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 60, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
+		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, multiModelEnabled: false, multiModelChannels: "[]", appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 60, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
 		const HOTKEYS = ["Ctrl+Alt+Space", "Ctrl+Alt+K", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+W", "F9"];
 		const POSITIONS = ["top-center", "top-left", "top-right", "bottom-center"];
 		const ACTIVE_STATES = ["thinking", "streaming", "tools", "waiting", "compacting", "retrying"];
@@ -906,6 +968,43 @@ window.__ModuleLoader__.load({
 			return label && label !== key ? label : t("state.idle");
 		};
 		const uid = () => Math.random().toString(36).slice(2, 9);
+		const MULTI_MODEL_MAX = 12;
+		const MULTI_MODEL_NOTE_MAX = 120;
+		const USE_RULES = [
+			["use.code", /(代码|编程|开发|程序|调试|debug|code|coding|program|dev|python|javascript|typescript|java|c\+\+|rust|golang|sql|前端|后端|脚本)/i],
+			["use.research", /(调研|检索|搜索|研究|资料|文献|分析|research|search|web|investigat|analy)/i],
+			["use.vision", /(视觉|图像|图片|截图|识图|看图|界面|ocr|vision|image|screenshot|picture|ui)/i],
+			["use.write", /(写作|文案|总结|摘要|翻译|润色|文章|write|writing|copy|summar|translat|polish)/i],
+			["use.reason", /(数学|计算|推理|逻辑|复杂|规划|math|reason|logic|plan|complex)/i],
+			["use.fast", /(快速|轻量|简单|低成本|fast|light|quick|cheap|lite|mini|flash)/i],
+			["use.local", /(本地|离线|隐私|私有|内网|local|offline|privacy|private|ollama|lmstudio|vllm)/i],
+			["use.voice", /(语音|音频|听写|多模态|audio|voice|speech|multimodal|omni)/i],
+		];
+		const parseMultiChannels = (raw) => {
+			let list = raw;
+			if (typeof raw === "string") {
+				if (!raw.trim()) return [];
+				try { list = JSON.parse(raw); } catch { return []; }
+			}
+			if (!Array.isArray(list)) return [];
+			return list.slice(0, MULTI_MODEL_MAX).filter((item) => item && typeof item === "object" && !Array.isArray(item)).map((item, index) => ({
+				id: typeof item.id === "string" && item.id ? item.id : "ch-" + index,
+				provider: typeof item.provider === "string" ? item.provider.slice(0, 128) : "",
+				model: typeof item.model === "string" ? item.model.slice(0, 256) : "",
+				effort: typeof item.effort === "string" ? item.effort.slice(0, 64) : "",
+				note: typeof item.note === "string" ? item.note.slice(0, MULTI_MODEL_NOTE_MAX) : "",
+				enabled: item.enabled !== false,
+			}));
+		};
+		const multiChannelsJson = (list) => JSON.stringify((Array.isArray(list) ? list : []).slice(0, MULTI_MODEL_MAX).map((c) => ({
+			id: c.id, provider: c.provider || "", model: c.model || "", effort: c.effort || "",
+			note: String(c.note || "").trim().slice(0, MULTI_MODEL_NOTE_MAX), enabled: c.enabled !== false,
+		})));
+		const recognizeUses = (note, t) => {
+			const text = String(note || "");
+			if (!text.trim()) return [];
+			return USE_RULES.filter(([, re]) => re.test(text)).map(([key]) => t(key));
+		};
 
 		function makeApi(ctx) {
 			const remote = () => { try { return (ctx.get && ctx.get("remote")) || ctx.remote; } catch { return undefined; } };
@@ -2198,6 +2297,106 @@ window.__ModuleLoader__.load({
 				wide && active ? h("span", { className: "sky-navbtn-dot", "aria-hidden": "true" }) : null);
 		}
 
+		function MultiModelCard({ t, v, groups, ready, setPref, activeLane, dshDefault }) {
+			const stored = String(v("multiModelChannels") || "[]");
+			const [channels, setChannels] = useState(() => parseMultiChannels(stored));
+			const lastSynced = useRef(stored);
+			useEffect(() => {
+				if (stored === lastSynced.current) return;
+				lastSynced.current = stored;
+				setChannels(parseMultiChannels(stored));
+			}, [stored]);
+			const commit = (next) => {
+				const list = (Array.isArray(next) ? next : []).slice(0, MULTI_MODEL_MAX);
+				setChannels(list);
+				const json = multiChannelsJson(list);
+				lastSynced.current = json;
+				return setPref("multiModelChannels", json);
+			};
+			const patch = (id, changes, persist) => {
+				const next = channels.map((c) => c.id === id ? { ...c, ...changes } : c);
+				setChannels(next);
+				if (persist) commit(next);
+			};
+			const addChannel = () => {
+				if (channels.length >= MULTI_MODEL_MAX) return;
+				commit([...channels, { id: uid(), provider: "", model: "", effort: "", note: "", enabled: true }]);
+			};
+			const enabled = v("multiModelEnabled") === true;
+			const eligible = channels.filter((c) => c.enabled !== false && c.provider && c.model);
+			const lane = activeLane === "deep" ? "deep" : "fast";
+			const laneProvider = v(lane + "Provider"), laneModel = v(lane + "Model"), laneEffort = v(lane + "Effort");
+			const mainText = laneProvider && laneModel
+				? laneProvider + " / " + laneModel + (laneEffort ? " · " + laneEffort : "") + " (" + t("multi.mainCurrent") + ")"
+				: (dshDefault && dshDefault.provider && dshDefault.model
+					? dshDefault.provider + " / " + dshDefault.model + (dshDefault.reasoningEffort ? " · " + dshDefault.reasoningEffort : "") + " (" + t("multi.mainFallback") + ")"
+					: t("multi.mainFallback"));
+			const groupList = (groups || []).filter((g) => g && g.id);
+			return h("div", { className: "sky-card" },
+				h("div", { className: "sky-card-head" },
+					h("div", { className: "sky-card-title" },
+						h("div", { className: "sky-flex" },
+							h("h3", { className: "sky-h3" }, t("sec.multiModel")),
+							h(Badge, { tone: "warn" }, t("multi.beta"))),
+						h("p", null, t("multi.hint"))),
+					h(Switch, { checked: enabled, label: t("multi.enabled"), disabled: !ready, onChange: (next) => setPref("multiModelEnabled", next) })),
+				!enabled ? h("p", { className: "sky-note" }, t("multi.offHint")) : null,
+				h("div", { className: "sky-row" },
+					h("div", { className: "sky-row-label" }, h("b", null, t("multi.main")), h("span", null, t("multi.mainHint"))),
+					h("span", { className: "sky-note", style: { textAlign: "right", maxWidth: "58%" } }, mainText)),
+				h("div", { className: "sky-flex" },
+					h("span", { className: "sky-field-label" }, t("multi.channels")),
+					h("span", { className: "sky-spacer" }),
+					h("span", { className: "sky-note" }, eligible.length + " / " + MULTI_MODEL_MAX),
+					h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: !ready || channels.length >= MULTI_MODEL_MAX, onClick: addChannel }, t("multi.add"))),
+				channels.length === 0 ? h("p", { className: "sky-note" }, t("multi.none")) : null,
+				channels.map((channel, index) => {
+					const group = groupList.find((g) => g.id === channel.provider);
+					const models = group && Array.isArray(group.models) ? group.models : [];
+					const modelInfo = models.find((m) => m && m.id === channel.model);
+					const efforts = modelInfo && modelInfo.reasoning && Array.isArray(modelInfo.reasoning.efforts) ? modelInfo.reasoning.efforts : [];
+					const uses = recognizeUses(channel.note, t);
+					const pickProvider = (next) => patch(channel.id, { provider: next, model: next === channel.provider ? channel.model : "", effort: "" }, true);
+					const pickModel = (next) => {
+						const info = models.find((m) => m && m.id === next);
+						const list = info && info.reasoning && Array.isArray(info.reasoning.efforts) ? info.reasoning.efforts : [];
+						patch(channel.id, { model: next, effort: list.some((e) => e.id === channel.effort) ? channel.effort : "" }, true);
+					};
+					return h("div", { className: "sky-prov", key: channel.id, style: { padding: "11px 12px" } },
+						h("div", { className: "sky-prov-head" },
+							h("span", { className: "sky-code" }, t("multi.channel") + " " + (index + 1)),
+							channel.provider && channel.model
+								? h(Badge, { tone: "accent" }, channel.provider + "/" + channel.model)
+								: h(Badge, { tone: "warn" }, t("multi.incomplete")),
+							h("span", { className: "sky-spacer" }),
+							h(Switch, { checked: channel.enabled !== false, label: t("multi.channel") + " " + (index + 1), disabled: !ready, onChange: (next) => patch(channel.id, { enabled: next }, true) }),
+							h("button", { type: "button", className: "sky-btn sky-btn--sm sky-btn--danger", disabled: !ready, title: t("multi.remove"), "aria-label": t("multi.remove"), onClick: () => commit(channels.filter((c) => c.id !== channel.id)) }, h(Icon, { name: "trash", size: 12 }))),
+						h("div", { className: "sky-grid2" },
+							h("div", { className: "sky-field" }, h("span", { className: "sky-field-label" }, t("multi.provider")),
+								h("select", { className: "sky-select", value: channel.provider, disabled: !ready, "aria-label": t("multi.provider"), onChange: (e) => pickProvider(e.target.value) },
+									h("option", { value: "" }, t("lane.pickProvider")),
+									groupList.map((g) => h("option", { value: g.id, key: g.id }, (g.name || g.id) + " (" + g.id + ")")),
+									channel.provider && !groupList.some((g) => g.id === channel.provider) ? h("option", { value: channel.provider }, channel.provider) : null)),
+							h("div", { className: "sky-field" }, h("span", { className: "sky-field-label" }, t("multi.model")),
+								h("select", { className: "sky-select", value: channel.model, disabled: !ready, "aria-label": t("multi.model"), onChange: (e) => pickModel(e.target.value) },
+									h("option", { value: "" }, t("lane.pickModel")),
+									models.map((m) => h("option", { value: m.id, key: m.id }, m.name && m.name !== m.id ? m.name + " (" + m.id + ")" : m.id)),
+									channel.model && !models.some((m) => m.id === channel.model) ? h("option", { value: channel.model }, channel.model) : null))),
+						h("div", { className: "sky-grid2" },
+							h("div", { className: "sky-field" }, h("span", { className: "sky-field-label" }, t("multi.effort")),
+								h("select", { className: "sky-select", value: channel.effort, disabled: !ready, "aria-label": t("multi.effort"), onChange: (e) => patch(channel.id, { effort: e.target.value }, true) },
+									h("option", { value: "" }, t("multi.effortDefault")),
+									efforts.map((ef) => h("option", { value: ef.id, key: ef.id }, ef.name && ef.name !== ef.id ? ef.name + " (" + ef.id + ")" : ef.id)),
+									channel.effort && !efforts.some((ef) => ef.id === channel.effort) ? h("option", { value: channel.effort }, channel.effort) : null)),
+							h("div", { className: "sky-field" }, h("span", { className: "sky-field-label" }, t("multi.note")),
+								h("input", { className: "sky-input", type: "text", spellCheck: false, autoComplete: "off", defaultValue: channel.note, disabled: !ready, maxLength: MULTI_MODEL_NOTE_MAX, placeholder: t("multi.notePlaceholder"), onChange: (e) => patch(channel.id, { note: e.target.value }, false), onBlur: (e) => commit(channels.map((c) => c.id === channel.id ? { ...c, note: e.target.value } : c)), onKeyDown: (e) => { if (e.key === "Enter") e.target.blur(); } }))),
+						h("div", { className: "sky-flex" },
+							h("span", { className: "sky-field-label" }, t("multi.recognized")),
+							uses.length ? uses.map((tag) => h("span", { key: tag, className: "sky-code" }, tag)) : h("span", { className: "sky-note" }, "—")));
+				}),
+				h("p", { className: "sky-note" }, t("multi.max") + (groupList.length === 0 ? " · " + t("lane.noDshModels") : "")));
+		}
+
 		function Section(props) {
 			const { t: baseT, useSkyline, useSessions, write, api, openComputer } = props;
 			const snap = useSkyline((v) => v);
@@ -2508,6 +2707,8 @@ window.__ModuleLoader__.load({
 						h("div", { className: "sky-flex", style: { alignItems: "center" } },
 							h("input", { key: "agents-" + Math.max(1, Math.min(128, Math.round(Number(v("maxAgents")) || 8))), className: "sky-input", type: "number", min: 1, max: 128, step: 1, style: { width: "92px" }, defaultValue: String(Math.max(1, Math.min(128, Math.round(Number(v("maxAgents")) || 8)))), disabled: !ready, "aria-label": t("reason.maxAgents"), onBlur: (e) => { const n = Math.max(1, Math.min(128, Math.round(Number(e.target.value) || 8))); e.target.value = String(n); if (n !== Number(v("maxAgents"))) setPref("maxAgents", n); }, onKeyDown: (e) => { if (e.key === "Enter") e.target.blur(); } }),
 							h("span", { className: "sky-note" }, "/ 128"))) : null),
+				// 1b. Multi-model strategy (Beta)
+				h(MultiModelCard, { t, v, groups: laneGroups, ready, setPref, activeLane: storedLane, dshDefault }),
 				// 2. Computer workflow
 				h("div", { className: "sky-card" },
 					h("div", { className: "sky-card-title" }, h("h3", { className: "sky-h3" }, t("sec.app")), h("p", null, t("sec.appHint"))),

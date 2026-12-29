@@ -144,7 +144,9 @@ Show current counters/events through `/skyline/api/state` (`security` field). Ru
 |---|---|---|
 | `thinkingLevel` | `short` | `short` / `long` / `max` reasoning effort. |
 | `reasoningMode` | `single` | `single` / `multi` / `super`. |
-| `maxAgents` | `8` | Multi-thread / Super concurrent subagents, `1..128`. |
+| `maxAgents` | `8` | Multi-thread / Super / multi-model concurrent subagents, `1..128`. |
+| `multiModelEnabled` | `false` | Beta multi-model strategy toggle. |
+| `multiModelChannels` | `'[]'` | Beta channel list JSON: `{ id, provider, model, effort, note, enabled }`, up to 12, notes up to 120 chars. |
 | `appMode` | `nexalite` | `normal` / `nexalite` / `nexamax`. |
 | `liquidGlass`, `glassTransparency`, `islandSound` | `true`, `60`, `true` | Island appearance. |
 | `captureMode` | `screenshot` | `screenshot` / `watch`. |
@@ -164,6 +166,15 @@ Runtime data is stored under `<DSH_HOME>/storages/skyline/` (memory files, downl
 4. The client shows the **Max threads** number input only in Multi-thread or Super mode. It commits on blur/Enter and clamps to `1..128`.
 
 Benchmark: `npm run test:agents` runs `scripts/benchmark-agents.mjs`, which executes 64 deterministic SHA-256 task chains × 3 repeats with 1, 8 and 64 workers, verifies every digest, reports wall time / peak concurrency / config clamp checks, and is honest about being a CPU worker-pool benchmark rather than an LLM benchmark.
+
+## Multi-model strategy (Beta)
+
+- **Channels** — stored in the volatile string pref `multiModelChannels` as a JSON array (max 12): `{ id, provider, model, effort, note, enabled }`. The settings card edits provider/model/effort from the DSH model catalogue and exposes a purpose note with live recognised tags.
+- **Purpose recognition** — `recognizeChannelUses(note)` in `src/host.js` and `USE_RULES` in `web/client.js` map Chinese/English keywords to tags (coding, research, vision, writing, reasoning, fast/lite, local/private, voice/multimodal). Tags and the original note are injected into the prompt; notes are clipped to 120 characters and control characters are stripped.
+- **Main model** — the active lane (`activeLane` + `fast/deepProvider/Model/Effort`) configured above; if unset the prompt falls back to the current DSH default model.
+- **Prompt** — when `multiModelEnabled` is true and at least one valid channel exists, `buildReasoningSection` adds `## 多模型策略（Beta）` with the main channel, channel list (provider/model/effort/note/recognised uses), Super-Agent-style delegation rules for `subagent` / `subagent_fork` (`provider`, `model`, `reasoning_effort`), lead-only desktop control and fallback on missing tools or model-selection errors.
+- **DSH authorization** — `syncMultiModelSelection(prefs)` in `src/host.js` updates the `subagent-model-selection-settings` namespace with `settings.mutate` (fallback to `settings.update`): enable → `{ enabled: true, allowedModels: unique provider/model routes }`; disable (only if Skyline previously enabled it) → `{ enabled: false }`. It does not modify `defaultModel`. `syncSubagentCapacity` also activates when multi-model is enabled in single-thread mode.
+- **Tests** — `npm run test:multi-model` (runs as part of `npm run check`) validates parsing, recognition, route de-duplication, config normalization and prompt generation. The editable channels JSON is capped at 32768 characters in `readPrefs`.
 
 ## Voice input and steering
 
@@ -252,6 +263,7 @@ When testing locally against a DSH profile, remember that the active profile hol
 ```powershell
 npm run check         # node --check on every JS entry + locale consistency + memory + security tests
 npm run test:security # Security Kernel 1.0.0 policy checks
+npm run test:multi-model # Multi-model strategy Beta parsing/recognition/prompt checks
 npm run bench:speed   # local capture/observation timings (add -- --json for JSON)
 npm run test:agents   # agent-pool benchmark, prints table or --json
 ```
@@ -262,6 +274,7 @@ Manual verification checklist (browser + DSH):
 
 - Settings → Skyline loads without console errors; footer shows `1.1.0.0`, build date `2026-12-29`, Security Kernel `1.0.0` (updated `2026-12-27`), credits, GitHub and Check for updates.
 - Switching to Multi-thread / Super shows **Max threads**; setting `16` persists `maxAgents` and updates `subagent.maxActiveSubagents` in the profile patch.
+- Enabling **Multi-model strategy (Beta)** with channels updates `subagent-model-selection-settings` (`enabled`, `allowedModels`) and injects the channel list/recognised purpose tags into the active prompt; disabling turns authorization off.
 - Language packs list renders from local fallback when offline; downloaded pack registers in DSH and appears in DSH language settings.
 - Active task + voice input uses Steer and does not interrupt the current turn.
 - Application layer switching registers only the matching tool names (`skyline_computer` / `nexa_lite_*` / `nexa_max_*`).
