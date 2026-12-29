@@ -17,7 +17,7 @@ Skyline is a Windows desktop companion for DeepSeek Harness: a liquid-glass WPF 
 ### Skyline 1.2.0.0Beta (2026-12-29)
 - Version bumped to **`1.2.0.0Beta`** / **`dsh-skyline@1.2.0-beta`**; release archives renamed to `Skyline-1.2.0.0Beta*.zip`.
 - **Multi-model strategy (Beta) toggle** — the settings card now exposes a clear enable/disable switch (`multiModelEnabled`, default off); channels are kept while off and re-applied when enabled.
-- **Security Kernel 1.1.0 (updated 2026-12-29)** — prompt-data sanitization for channel notes, quoted routing data explicitly marked as non-instruction, hardened CSP/COOP/XDCP response headers, early 413 guard for oversized JSON writes, and an expanded desktop key denylist (`Win+L`, `Ctrl+Alt+Delete`, `Ctrl+Alt+End`, `Win+Ctrl+Shift+B`).
+- **Security Kernel 1.1.0 (updated 2026-12-29)** — upstream code-injection tool-call guard (deny remote download-pipe-shell/encoded execution/credential exfiltration; ask for destructive/persistence/sensitive-file writes), language-pack SHA-256 catalogue integrity verification, prompt-data sanitization for channel notes, quoted routing data explicitly marked as non-instruction, hardened CSP/COOP/XDCP response headers, early 413 guard for oversized JSON writes, and an expanded desktop key denylist (`Win+L`, `Ctrl+Alt+Delete`, `Ctrl+Alt+End`, `Win+Ctrl+Shift+B`).
 - Retains the faster capture pipeline, multi-model Super-Agent-style routing, Security Kernel route/path/locale/URL protections, Voice Steer, Memory v3 and 128-agent capacity from 1.1.0.0.
 
 ### Multi-model strategy (Beta) (2026-12-29)
@@ -54,6 +54,8 @@ These numbers cover Skyline's local worker and Nexa observation path only; they 
 
 ### Security Kernel 1.1.0 (updated 2026-12-29)
 - Shared `src/security.js` kernel covering local HTTP routes, memory paths, language packs, remote fetch, secret redaction, prompt data and desktop actions.
+- **Upstream code-injection guard** — global DSH `tools/pre-execute` hook inspects model/provider tool calls: denies remote download piped to shell/PowerShell, encoded/base64 execution, LOLBin remote execution and credential + network exfiltration; asks for confirmation on `EncodedCommand`, destructive system commands, persistence changes and sensitive file writes (`.ssh/authorized_keys`, `.dsh-home` credentials, Startup, hooks).
+- **Language-pack supply-chain integrity** — optional packs carry canonical SHA-256 digests in `language-packs/index.json`; downloads are verified against the catalogue and rejected with HTTP 502 on missing/mismatched checksums.
 - **Prompt-data sanitization** — channel notes and prompt fields strip control/zero-width/bidi characters and backticks; notes are quoted and marked as routing data, not instructions.
 - **Hardened headers** — `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cross-Origin-Opener-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none` plus existing nosniff / frame-deny / referrer / CORP / permissions headers.
 - **Early body-size guard** — mutating requests declaring `Content-Length` above 256 KiB are rejected with HTTP 413 before route handling.
