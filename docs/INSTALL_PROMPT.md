@@ -4,7 +4,7 @@ You are an AI assistant helping a user install **Skyline** (`dsh-skyline`), a Wi
 
 ## What you have been given
 
-A Skyline release package (usually `Skyline-1.2.0.0Beta.zip`, already extracted) with this layout:
+A Skyline release package (usually `Skyline-1.2.0.0.zip`, already extracted) with this layout:
 
 ```text
 skyline/          DSH-installable plugin body (install this folder)
@@ -15,7 +15,7 @@ PROMPT.md         This installation prompt
 RELEASE_NOTES.md  English release notes for this version
 ```
 
-Skyline version: `1.2.0.0Beta` (package version `1.2.0-beta`). Build date: 2026-12-29. Security Kernel: `1.1.0` (updated 2026-12-29).
+Skyline version: `1.2.0.0` (package version `1.2.0`). Build date: 2027-01-01. Security Kernel: `1.1.1` (updated 2027-01-01).
 Supported host: Windows 10 / 11 with DeepSeek Harness `0.3.0-rc.4`.
 
 ## Step 1 — Check prerequisites
@@ -30,7 +30,7 @@ Supported host: Windows 10 / 11 with DeepSeek Harness `0.3.0-rc.4`.
    - Expected DSH version: `0.3.0-rc.4` (Skyline's `engines.dsh` is pinned to it).
    - If `dsh` is not found, ask the user to install or upgrade DeepSeek Harness first, or find the `dsh` launcher bundled with their DSH installation.
 3. Ask the user which DSH **profile** to install into (for example `default` or their existing profile name). Do not guess the profile if the user has several; you can inspect their DSH profile list if a command is available, otherwise ask.
-4. Ask the user for the full path to the extracted package folder if it is not already known. Use the folder that contains `skyline/`, `language/` and `PROMPT.md`. If it is still archived, extract `Skyline-1.2.0.0Beta.zip` first; the `skyline/` folder inside `Skyline-1.2.0.0Beta-plugin.zip` alone is also sufficient for installation.
+4. Ask the user for the full path to the extracted package folder if it is not already known. Use the folder that contains `skyline/`, `language/` and `PROMPT.md`. If it is still archived, extract `Skyline-1.2.0.0.zip` first; the `skyline/` folder inside `Skyline-1.2.0.0-plugin.zip` alone is also sufficient for installation.
 
 Never ask the user to paste API keys, tokens or passwords into the chat. Skyline reads model credentials from DSH itself.
 
@@ -78,7 +78,8 @@ These large files are **not** included in the release package. If they are missi
 3. Confirm the page shows:
     - the Skyline settings cards (Thinking logic, Multi-model strategy Beta, Shell / Visual-only computer workflow, Island & sound, Wake Skyline, language switcher and collapsed advanced sections);
    - the footer credit **“Jointly developed by SinoFlare and NexaCloud · Sky Project Team”** (localized in the UI language);
-    - version **`1.2.0.0Beta`**, build date **`2026-12-29`**, and Security Kernel **`1.1.0`** updated **`2026-12-29`**;
+    - version **`1.2.0.0`**, build date **`2027-01-01`**, and Security Kernel **`1.1.1`** updated **`2027-01-01`**;
+    - the Multi-model strategy card marked **Beta (experimental)** with the notice that it is not merged into mainline updates, retention is undecided, and it should not be relied on heavily;
    - buttons **Open project on GitHub** and **Check for updates**.
 4. If the page does not appear, check that:
    - DSH version is `0.3.0-rc.4`;

@@ -432,8 +432,10 @@ window.__ModuleLoader__.load({
 			"reason.maxAgents": "最大线程数",
 			"reason.maxAgentsHint": "多线程 / Super 最大并行子智能体数（默认 8，最高 128）",
 			"sec.multiModel": "多模型策略",
-			"multi.beta": "Beta（测试版）",
-			"multi.hint": "主模型 = 上方当前启用的思考通道（或 DSH 默认模型）。添加专业渠道并填写用途备注；系统会识别备注用途，由主模型像 Super Agent 一样分工调用。",
+			"multi.beta": "Beta（试验版）",
+			"multi.betaNote": "Beta 功能：尚未并入主线更新，暂时未决定是否保留，请勿过度依赖或将其作为唯一方案。",
+			"multi.needChannel": "已启用多模型策略，但还没有可用渠道（需要已启用且提供方与模型完整的渠道）；当前不会生效。",
+			"multi.hint": "主模型 = 上方当前启用的思考通道（或 DSH 默认模型）。添加专业渠道并填写用途备注；系统会识别备注用途，由主模型像 Super Agent 一样分工调用与交叉校验。",
 			"multi.enabled": "启用多模型策略（Beta）",
 			"multi.offHint": "策略未启用；渠道会保留，可随时开启。",
 			"multi.main": "主模型 / 主渠道",
@@ -465,7 +467,8 @@ window.__ModuleLoader__.load({
 			"mem.more": "详细信息（套路与 Markdown）",
 			"stt.advanced": "听写与语音转写设置",
 			"langPacks.title": "语言包",
-			"langPacks.hint": "直接从 GitHub 仓库拉取语言包，下载后立即出现在 DSH 语言设置中。",
+			"langPacks.hint": "直接从 GitHub 仓库拉取语言包，下载时执行格式清理与 SHA-256 完整性校验，安装后立即出现在 DSH 语言设置中。",
+			"langPacks.integrity": "可选语言包均通过目录 SHA-256 校验；校验失败或格式异常不会写入本地。",
 			"langPacks.refresh": "刷新列表",
 			"langPacks.loading": "正在从 GitHub 读取语言包列表…",
 			"langPacks.installed": "已安装",
@@ -846,8 +849,10 @@ window.__ModuleLoader__.load({
 			"reason.maxAgents": "Max threads",
 			"reason.maxAgentsHint": "Maximum concurrent subagents in Multi-thread / Super mode (default 8, max 128)",
 			"sec.multiModel": "Multi-model strategy",
-			"multi.beta": "Beta",
-			"multi.hint": "Main model = the active thinking lane above (or DSH default model). Add specialist channels with a purpose note; Skyline recognises the note and routes subtasks in a Super-Agent-style division of work.",
+			"multi.beta": "Beta (experimental)",
+			"multi.betaNote": "Beta feature: not merged into mainline updates; retention is undecided — do not rely on it heavily or as your only approach.",
+			"multi.needChannel": "Multi-model strategy is enabled but has no eligible channel (an enabled channel needs both provider and model); it will have no effect.",
+			"multi.hint": "Main model = the active thinking lane above (or DSH default model). Add specialist channels with a purpose note; Skyline recognises the note and lets the main model delegate, verify and cross-check like a Super Agent.",
 			"multi.enabled": "Enable multi-model strategy (Beta)",
 			"multi.offHint": "Strategy is off; channels are kept and can be enabled at any time.",
 			"multi.main": "Main model / primary channel",
@@ -879,7 +884,8 @@ window.__ModuleLoader__.load({
 			"mem.more": "Details (routines & Markdown)",
 			"stt.advanced": "Dictation & transcription settings",
 			"langPacks.title": "Language packs",
-			"langPacks.hint": "Language packs are fetched directly from the GitHub repository and appear in DSH language settings immediately after download.",
+			"langPacks.hint": "Language packs are fetched directly from the GitHub repository with format sanitization and SHA-256 integrity checks, and appear in DSH language settings immediately after download.",
+			"langPacks.integrity": "Optional packs are verified against the catalogue SHA-256 digests; failed or malformed packs are never written locally.",
 			"langPacks.refresh": "Refresh list",
 			"langPacks.loading": "Loading language packs from GitHub…",
 			"langPacks.installed": "Installed",
@@ -919,10 +925,10 @@ window.__ModuleLoader__.load({
 		const ENTRY = "dsh-skyline";
 		const NS = "settings.dshSkyline";
 		const PI_AI_NS = "llm-pi-ai";
-		const APP_VERSION = "1.2.0.0Beta";
-		const BUILD_DATE = "2026-12-29";
-		const SECURITY_KERNEL_VERSION = "1.1.0";
-		const SECURITY_KERNEL_UPDATED = "2026-12-29";
+		const APP_VERSION = "1.2.0.0";
+		const BUILD_DATE = "2027-01-01";
+		const SECURITY_KERNEL_VERSION = "1.1.1";
+		const SECURITY_KERNEL_UPDATED = "2027-01-01";
 		const REPO_URL = "https://github.com/xiaobocm/skyline";
 		const DEFAULTS = { enabled: true, reduceMotion: false, compactIdle: true, position: "top-center", activeLane: "fast", fastProvider: "", fastModel: "", fastEffort: "", deepProvider: "", deepModel: "", deepEffort: "", computerSessionId: "", computerMode: "shell", memoryDir: "", captureMode: "screenshot", memoryEnabled: true, liquidGlass: true, glassTransparency: 60, islandSound: true, thinkingLevel: "short", reasoningMode: "single", maxAgents: 8, multiModelEnabled: false, multiModelChannels: "[]", appMode: "nexamax", wakeEnabled: true, voiceWake: true, hotkey: "Ctrl+Alt+Space", watchSeconds: 3, watchIntervalMs: 60, islandDurationMs: 5600, capsuleShowElapsed: true, capsuleShowSessions: true, autoPinComputerSessions: true, sttEnabled: true, sttBaseURL: "https://api.deepseek.com/v1", sttModel: "", sttApiKey: "", sttLanguage: "zh", wakeEngine: "auto", micDevice: "" };
 		const HOTKEYS = ["Ctrl+Alt+Space", "Ctrl+Alt+K", "Ctrl+Shift+Space", "Alt+Space", "Ctrl+Alt+W", "F9"];
@@ -971,12 +977,12 @@ window.__ModuleLoader__.load({
 		const MULTI_MODEL_MAX = 12;
 		const MULTI_MODEL_NOTE_MAX = 120;
 		const USE_RULES = [
-			["use.code", /(代码|编程|开发|程序|调试|debug|code|coding|program|dev|python|javascript|typescript|java|c\+\+|rust|golang|sql|前端|后端|脚本)/i],
-			["use.research", /(调研|检索|搜索|研究|资料|文献|research|search|web|investigat)/i],
-			["use.vision", /(视觉|图像|图片|截图|识图|看图|界面|ocr|vision|image|screenshot|picture|ui)/i],
-			["use.write", /(写作|文案|总结|摘要|翻译|润色|文章|write|writing|copy|summar|translat|polish)/i],
-			["use.reason", /(数学|计算|推理|逻辑|复杂|规划|math|reason|logic|plan|complex)/i],
-			["use.fast", /(快速|轻量|简单|低成本|fast|light|quick|cheap|lite|mini|flash)/i],
+			["use.code", /(代码|编程|开发|程序|调试|架构|重构|审查|测试|bug|debug|code|coding|program|dev|python|javascript|typescript|java|c\+\+|rust|golang|sql|前端|后端|脚本|api)/i],
+			["use.research", /(调研|检索|搜索|研究|资料|文献|查证|事实|research|search|web|investigat|browse|lookup)/i],
+			["use.vision", /(视觉|图像|图片|截图|识图|看图|界面|设计|ocr|vision|image|screenshot|picture|ui|ux|diagram)/i],
+			["use.write", /(写作|文案|总结|摘要|翻译|润色|文章|文档|报告|write|writing|copy|summar|translat|polish|document|draft)/i],
+			["use.reason", /(数学|计算|推理|逻辑|复杂|规划|证明|算法|math|reason|logic|plan|complex|proof|algorithm)/i],
+			["use.fast", /(快速|轻量|简单|低成本|分类|抽取|fast|light|quick|cheap|lite|mini|flash|classify|extract)/i],
 			["use.local", /(本地|离线|隐私|私有|内网|local|offline|privacy|private|ollama|lmstudio|vllm)/i],
 			["use.voice", /(语音|音频|听写|多模态|audio|voice|speech|multimodal|omni)/i],
 		];
@@ -2334,6 +2340,7 @@ window.__ModuleLoader__.load({
 					? dshDefault.provider + " / " + dshDefault.model + (dshDefault.reasoningEffort ? " · " + dshDefault.reasoningEffort : "") + " (" + t("multi.mainFallback") + ")"
 					: t("multi.mainFallback"));
 			const groupList = (groups || []).filter((g) => g && g.id);
+			const readyCount = eligible.length;
 			return h("div", { className: "sky-card" },
 				h("div", { className: "sky-card-head", style: multiHeadStyle },
 					h("div", { className: "sky-card-title", style: multiTitleStyle },
@@ -2342,7 +2349,9 @@ window.__ModuleLoader__.load({
 							h(Badge, { tone: "warn" }, t("multi.beta"))),
 						h("p", null, t("multi.hint"))),
 					h(Switch, { checked: enabled, label: t("multi.enabled"), disabled: !ready, onChange: (next) => setPref("multiModelEnabled", next) })),
+				h("p", { className: "sky-note sky-warn", role: "note" }, t("multi.betaNote")),
 				!enabled ? h("p", { className: "sky-note" }, t("multi.offHint")) : null,
+				enabled && readyCount === 0 ? h("p", { className: "sky-note sky-warn" }, t("multi.needChannel")) : null,
 				h("div", { className: "sky-row" },
 					h("div", { className: "sky-row-label" }, h("b", null, t("multi.main")), h("span", null, t("multi.mainHint"))),
 					h("span", { className: "sky-note", style: { textAlign: "right", maxWidth: "58%" } }, mainText)),
@@ -2829,6 +2838,7 @@ window.__ModuleLoader__.load({
 					h("div", { className: "sky-card-head" },
 						h("div", { className: "sky-card-title" }, h("h3", { className: "sky-h3" }, t("langPacks.title")), h("p", null, t("langPacks.hint"))),
 						h("button", { type: "button", className: "sky-btn sky-btn--sm", disabled: langPacks.loading, onClick: loadLanguagePacks }, langPacks.loading ? t("loading") : t("langPacks.refresh"))),
+					h("p", { className: "sky-note" }, t("langPacks.integrity")),
 					langMsg ? h(Banner, { tone: langMsg.tone === "ok" ? "ok" : "err" }, langMsg.text) : null,
 					langPacks.offline ? h("p", { className: "sky-note sky-warn" }, t("langPacks.offline") + (langPacks.error ? " · " + langPacks.error : "")) : null,
 					langPacks.loading && !langPacks.packs.length ? h("p", { className: "sky-note" }, t("langPacks.loading"))

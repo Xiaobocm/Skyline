@@ -560,8 +560,11 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     return { type: 'screenshot', message: lines.join('\n'), image, scale: Math.round(last.scale * 10000) / 10000, screenWidth: last.originalWidth, screenHeight: last.originalHeight };
   }
 
-  /** One basic desktop action (also used as a batch step). */
-  async function runBasicAction(args, signal) {
+  /**
+   * Validate + guard one basic desktop action and normalise it into a worker
+   * payload. Shared by single actions and the batched worker transport.
+   */
+  function nexa_prepareBasicAction(args) {
     const guard = securityKernel.guardDesktopAction(args.action, args);
     if (!guard.ok) throw new Error(guard.error);
     switch (args.action) {
@@ -572,16 +575,14 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         const y = Math.round(nexa_argNumber(args, 'y'));
         const button = args.action === 'right_click' ? 'right' : args.action === 'double_click' ? 'left' : nexa_argButton(args);
         const clicks = args.action === 'double_click' ? 2 : 1;
-        await computer.call('click', { x, y, button, clicks }, { signal });
         const label = button === 'right' ? '右键' : button === 'middle' ? '中键' : '左键';
         const times = clicks === 2 ? '双击' : '单击';
-        return { type: 'action', message: `已在图片坐标 (${x}, ${y}) 执行${label}${times}。` };
+        return { worker: { action: 'click', x, y, button, clicks }, message: `已在图片坐标 (${x}, ${y}) 执行${label}${times}。` };
       }
       case 'move': {
         const x = Math.round(nexa_argNumber(args, 'x'));
         const y = Math.round(nexa_argNumber(args, 'y'));
-        await computer.call('move', { x, y }, { signal });
-        return { type: 'action', message: `已把鼠标移动到图片坐标 (${x}, ${y})。` };
+        return { worker: { action: 'move', x, y }, message: `已把鼠标移动到图片坐标 (${x}, ${y})。` };
       }
       case 'drag': {
         const x = Math.round(nexa_argNumber(args, 'x'));
@@ -589,9 +590,8 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         const x2 = Math.round(nexa_argNumber(args, 'x2'));
         const y2 = Math.round(nexa_argNumber(args, 'y2'));
         const button = nexa_argButton(args);
-        await computer.call('drag', { x1: x, y1: y, x2, y2, button }, { signal });
         const label = button === 'right' ? '右键' : button === 'middle' ? '中键' : '左键';
-        return { type: 'action', message: `已按住${label}从图片坐标 (${x}, ${y}) 拖动到 (${x2}, ${y2})。` };
+        return { worker: { action: 'drag', x1: x, y1: y, x2, y2, button }, message: `已按住${label}从图片坐标 (${x}, ${y}) 拖动到 (${x2}, ${y2})。` };
       }
       case 'scroll': {
         let dx = nexa_argNumber(args, 'dx', { required: false, fallback: 0 });
@@ -601,7 +601,7 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         dy = Math.max(-50, Math.min(50, dy));
         const hasX = args.x !== undefined && args.x !== null && args.x !== '';
         const hasY = args.y !== undefined && args.y !== null && args.y !== '';
-        const payload = { dx, dy };
+        const payload = { action: 'scroll', dx, dy };
         let where = '当前光标处';
         if (hasX || hasY) {
           if (!(hasX && hasY)) throw new Error('scroll 的 x 和 y 要么同时给出，要么都省略');
@@ -611,19 +611,20 @@ function nexa_createRuntime(ctx, computer, options = {}) {
           payload.y = y;
           where = `图片坐标 (${x}, ${y})`;
         }
-        await computer.call('scroll', payload, { signal });
         const parts = [];
         if (dy !== 0) parts.push(`纵向 ${dy > 0 ? '向下' : '向上'} ${Math.abs(dy)} 格`);
         if (dx !== 0) parts.push(`横向 ${dx > 0 ? '向右' : '向左'} ${Math.abs(dx)} 格`);
-        return { type: 'action', message: `已在${where}滚动：${parts.join('，')}（dy=${dy}, dx=${dx}）。` };
+        return { worker: payload, message: `已在${where}滚动：${parts.join('，')}（dy=${dy}, dx=${dx}）。` };
       }
       case 'type': {
         if (typeof args.text !== 'string') throw new Error('type 需要字符串参数 text');
         if (args.text.length === 0) throw new Error('text 不能为空');
         if (args.text.length > MAX_TYPE_CHARS) throw new Error(`text 过长（${args.text.length} 字符），最多 ${MAX_TYPE_CHARS} 字符；请分段输入`);
-        await computer.typeText(args.text, { signal });
         const preview = nexa_clip(args.text, 60);
-        return { type: 'action', message: `已在当前键盘焦点处输入 ${args.text.length} 个字符${preview ? `（开头：${preview}）` : ''}。` };
+        return {
+          worker: { action: 'type', textB64: Buffer.from(args.text, 'utf8').toString('base64') },
+          message: `已在当前键盘焦点处输入 ${args.text.length} 个字符${preview ? `（开头：${preview}）` : ''}。`,
+        };
       }
       case 'key': {
         if (typeof args.key !== 'string' || args.key.trim() === '') throw new Error('key 需要非空的按键名，如 Enter、Ctrl+A');
@@ -631,18 +632,31 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         if (key.length > 80) throw new Error('key 过长');
         const repeatRaw = nexa_argNumber(args, 'repeat', { required: false, fallback: 1 });
         const repeat = Math.max(1, Math.min(30, Math.round(repeatRaw)));
-        await computer.call('key', { key, repeat }, { signal });
-        return { type: 'action', message: `已按键 ${key}${repeat > 1 ? ` × ${repeat}` : ''}。` };
+        return { worker: { action: 'key', key, repeat }, message: `已按键 ${key}${repeat > 1 ? ` × ${repeat}` : ''}。` };
       }
       case 'wait': {
         const msRaw = nexa_argNumber(args, 'ms', { required: false, fallback: 500 });
         const ms = Math.max(0, Math.min(MAX_WAIT_MS, Math.round(msRaw)));
-        await delay(ms, signal);
-        return { type: 'action', message: `已等待 ${ms} 毫秒。` };
+        return { wait: true, ms, message: `已等待 ${ms} 毫秒。` };
       }
       default:
         throw new Error(`不支持的桌面动作：${String(args.action)}`);
     }
+  }
+
+  async function nexa_executePrepared(prepared, signal) {
+    if (prepared.wait) {
+      await delay(prepared.ms, signal);
+      return { type: 'action', message: prepared.message };
+    }
+    const w = prepared.worker;
+    await computer.call(w.action, w, { signal });
+    return { type: 'action', message: prepared.message };
+  }
+
+  /** One basic desktop action (also used as a batch step). */
+  async function runBasicAction(args, signal) {
+    return nexa_executePrepared(nexa_prepareBasicAction(args), signal);
   }
 
   /** NexaMax batch: run several basic actions in one tool call, then optionally return one final screenshot. */
@@ -652,7 +666,7 @@ function nexa_createRuntime(ctx, computer, options = {}) {
     const steps = Array.isArray(args.steps) ? args.steps : null;
     if (!steps || steps.length === 0) throw new Error('batch 需要非空的 steps 数组');
     if (steps.length > MAX_BATCH_STEPS) throw new Error(`batch 最多 ${MAX_BATCH_STEPS} 步（收到 ${steps.length} 步）`);
-    const lines = [];
+    const items = [];
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
       if (!step || typeof step !== 'object' || Array.isArray(step)) throw new Error(`batch 第 ${i + 1} 步必须是对象`);
@@ -661,12 +675,60 @@ function nexa_createRuntime(ctx, computer, options = {}) {
         throw new Error(`batch 第 ${i + 1} 步不支持 action：${String(act)}（仅支持 click / double_click / right_click / move / drag / scroll / type / key / wait；不能嵌套 batch/observe/memory）`);
       }
       if (signal?.aborted) throw new Error('操作已取消（aborted）');
-      const started = Date.now();
-      let r;
-      try { r = await runBasicAction(step, signal); }
-      catch (error) { throw new Error(`batch 第 ${i + 1} 步（${act}）失败：${error?.message ?? String(error)}；此前已完成 ${i} 步`); }
-      try { if (typeof hooks.onStep === 'function') hooks.onStep(step, r, Date.now() - started); } catch {}
-      lines.push(`${i + 1}. ${r && r.message ? r.message : act}`);
+      let prepared;
+      try { prepared = nexa_prepareBasicAction(step); }
+      catch (error) { throw new Error(`batch 第 ${i + 1} 步（${act}）失败：${error?.message ?? String(error)}；此前已完成 0 步`); }
+      items.push({ step, prepared, action: act });
+    }
+    const lines = [];
+    let i = 0;
+    while (i < items.length) {
+      if (signal?.aborted) throw new Error('操作已取消（aborted）');
+      const item = items[i];
+      if (item.prepared.wait) {
+        await delay(item.prepared.ms, signal);
+        try { if (typeof hooks.onStep === 'function') hooks.onStep(item.step, { type: 'action', message: item.prepared.message }, item.prepared.ms); } catch {}
+        lines.push(`${i + 1}. ${item.prepared.message}`);
+        i += 1;
+        continue;
+      }
+      // Send a contiguous run of non-wait actions to the worker in one round-trip;
+      // waits stay in Node so abort/timeout can interrupt them.
+      let j = i;
+      while (j < items.length && !items[j].prepared.wait) j += 1;
+      const segment = items.slice(i, j);
+      if (segment.length === 1) {
+        const started = Date.now();
+        let r;
+        try { r = await nexa_executePrepared(item.prepared, signal); }
+        catch (error) { throw new Error(`batch 第 ${i + 1} 步（${item.action}）失败：${error?.message ?? String(error)}；此前已完成 ${i} 步`); }
+        try { if (typeof hooks.onStep === 'function') hooks.onStep(item.step, r, Date.now() - started); } catch {}
+        lines.push(`${i + 1}. ${r && r.message ? r.message : item.action}`);
+      } else {
+        let res;
+        try {
+          res = await computer.call('batch', { steps: segment.map((entry) => entry.prepared.worker) }, { signal, timeoutMs: Math.max(20000, segment.length * 8000) });
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          const message = String(error?.message ?? error);
+          const match = /^batch step (\d+) \(([^)]+)\): ([\s\S]*)$/.exec(message);
+          if (match) {
+            const local = Number(match[1]);
+            const globalIndex = i + local;
+            throw new Error(`batch 第 ${globalIndex} 步（${match[2]}）失败：${match[3]}；此前已完成 ${globalIndex - 1} 步`);
+          }
+          throw new Error(`batch 第 ${i + 1} 步起连续执行失败：${message}；此前已完成 ${i} 步`);
+        }
+        const rawDurations = res && res.durations;
+        const durations = Array.isArray(rawDurations) ? rawDurations : (rawDurations === undefined || rawDurations === null ? [] : [rawDurations]);
+        for (let k = 0; k < segment.length; k++) {
+          const entry = segment[k];
+          const elapsed = Number(durations[k]) || 0;
+          try { if (typeof hooks.onStep === 'function') hooks.onStep(entry.step, { type: 'action', message: entry.prepared.message }, elapsed); } catch {}
+          lines.push(`${i + k + 1}. ${entry.prepared.message}`);
+        }
+      }
+      i = j;
     }
     const lead = `已批量执行 ${steps.length} 步：\n` + lines.join('\n');
     if (args.shot !== false) {

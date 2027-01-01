@@ -52,6 +52,10 @@
     "footer.github": "GitHub에서 보기",
     "footer.checkUpdate": "업데이트 확인",
     "footer.buildDate": "빌드 날짜",
-    "footer.version": "버전"
+    "footer.version": "버전",
+    "multi.beta": "Beta(시험판)",
+    "multi.betaNote": "Beta 기능: 메인라인 업데이트에 아직 통합되지 않았고 유지 여부도 미정입니다. 과도하게 의존하거나 유일한 수단으로 사용하지 마세요.",
+    "multi.needChannel": "다중 모델 전략이 켜져 있지만 사용 가능한 채널이 없습니다(활성화되었고 제공자와 모델이 모두 있는 채널 필요). 현재는 적용되지 않습니다.",
+    "langPacks.integrity": "선택 언어 팩은 카탈로그의 SHA-256 다이제스트로 검증됩니다. 검증 실패 또는 형식 오류 팩은 저장되지 않습니다."
   }
 }

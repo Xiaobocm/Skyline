@@ -73,6 +73,8 @@ async function main() {
       return computer.screenshot({ maxWidth: 1024, maxHeight: 640, format: 'jpeg', quality: 54, reuseLast: true });
     }));
     rows.push(await measure('observe unchanged (NexaMax)', () => screen.execute({ action: 'observe' }, {})));
+    const batchSteps = Array.from({ length: 10 }, () => ({ action: 'wait', ms: 0 }));
+    rows.push(await measure('worker batch 10× wait 0', () => computer.call('batch', { steps: batchSteps }), 7));
     const watchStarted = performance.now();
     const watchResult = await screen.execute({ action: 'watch', seconds: 1, intervalMs: 60 }, {});
     const watchMs = Math.round((performance.now() - watchStarted) * 10) / 10;

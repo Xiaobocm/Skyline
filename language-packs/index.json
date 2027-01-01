@@ -14,49 +14,49 @@
       "label": "日本語",
       "fallback": "en",
       "id": "ja",
-      "sha256": "0ec11a74631e4cab22618964e8695e450fcfa6eb252db28aafab9e96b3403ea2"
+      "sha256": "77fe8e899b19e1c997e56e451a763962929402f26cbf2224a786c0f3f6291bec"
     },
     {
       "label": "한국어",
       "fallback": "en",
       "id": "ko",
-      "sha256": "93da8ad1255c9345dd1ddbc95712ebb22505365e7852eef56472012bfa94bb12"
+      "sha256": "69c63007000df43cfbc48e617dc233846bdec7a1e8e52a99b25a32599376f6d8"
     },
     {
       "label": "Español",
       "fallback": "en",
       "id": "es",
-      "sha256": "fde657aaeec929d5833109a79cd442188bf5ffc58e3a8c15923650baa0e36b6a"
+      "sha256": "c186780fce8d01b3959827181f4b404d4c34b4e1bd409343002cf8900f1a0f5c"
     },
     {
       "label": "Français",
       "fallback": "en",
       "id": "fr",
-      "sha256": "1d5ce3d74e925d17c52e7462427aa9d20fe1c29d0de274d9e5d2f50f319efa77"
+      "sha256": "948ca8f97ef726a89a2d6406f8e0e37d11ff4ba58d477556406f57b2af47fdd8"
     },
     {
       "label": "Deutsch",
       "fallback": "en",
       "id": "de",
-      "sha256": "c0cad09cec0682e44d9505195c62982055bf136f1a93bff1b16982baffa0aa43"
+      "sha256": "381e9ef873201200f7715ea499344dc7e106499ee70cabfb6a349606b84d29b1"
     },
     {
       "label": "Русский",
       "fallback": "en",
       "id": "ru",
-      "sha256": "7504ca73014cce06e9c29dc181c8cd82510af3ceab5b9a551ef4e163e4525174"
+      "sha256": "5ea11112ff91d0580f63706d0d8791850c76a3179fe6880037ac6cbb6757648f"
     },
     {
       "label": "Português",
       "fallback": "en",
       "id": "pt",
-      "sha256": "b3d0615c129bda26fe4e4e278904c27ab69b3471199b71a4f3d19a4ca32d539f"
+      "sha256": "01e2ca97ec89f9cd5667145bd6a1be17bfcc271003479cbc408a972a923806a1"
     },
     {
       "label": "العربية",
       "fallback": "en",
       "id": "ar",
-      "sha256": "b3d3e1ad4007ad628db120018d675b6c9a8b84a8029b7479137cb7ecff3c1360"
+      "sha256": "43a5c0d775dd5be5c47a864b71d07538989c2b1338c351fc26a9b57153b4764b"
     }
   ],
   "default": "en",

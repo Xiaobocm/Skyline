@@ -52,6 +52,10 @@
     "footer.github": "Projet sur GitHub",
     "footer.checkUpdate": "Vérifier les mises à jour",
     "footer.buildDate": "Date de build",
-    "footer.version": "Version"
+    "footer.version": "Version",
+    "multi.beta": "Bêta (expérimentale)",
+    "multi.betaNote": "Fonctionnalité Bêta : non intégrée aux mises à jour principales et son maintien n'est pas décidé — ne vous y fiez pas excessivement et n'en faites pas votre seule solution.",
+    "multi.needChannel": "La stratégie multi-modèles est activée mais aucun canal valide n'est disponible (canal activé avec fournisseur et modèle requis) ; elle restera sans effet.",
+    "langPacks.integrity": "Les packs optionnels sont vérifiés par les empreintes SHA-256 du catalogue ; les packs invalides ne sont jamais écrits localement."
   }
 }

@@ -52,6 +52,10 @@
     "footer.github": "Projeto no GitHub",
     "footer.checkUpdate": "Verificar atualizações",
     "footer.buildDate": "Data de build",
-    "footer.version": "Versão"
+    "footer.version": "Versão",
+    "multi.beta": "Beta (experimental)",
+    "multi.betaNote": "Recurso Beta: ainda não foi integrado às atualizações principais e a manutenção não foi decidida — não dependa excessivamente dele nem o use como única abordagem.",
+    "multi.needChannel": "A estratégia multimodelo está ativada, mas não há canal elegível (é necessário um canal ativado com provedor e modelo); ela não terá efeito.",
+    "langPacks.integrity": "Pacotes opcionais são verificados pelos resumos SHA-256 do catálogo; pacotes inválidos nunca são gravados localmente."
   }
 }

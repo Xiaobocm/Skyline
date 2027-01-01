@@ -52,6 +52,10 @@
     "footer.github": "GitHub で見る",
     "footer.checkUpdate": "更新を確認",
     "footer.buildDate": "ビルド日",
-    "footer.version": "バージョン"
+    "footer.version": "バージョン",
+    "multi.beta": "Beta（試験版）",
+    "multi.betaNote": "Beta 機能：メインライン更新には未統合で、存続するかは未定です。過度に依存したり、唯一の手段として使用しないでください。",
+    "multi.needChannel": "マルチモデル戦略は有効ですが、利用可能なチャネルがありません（有効かつプロバイダーとモデルが揃ったチャネルが必要です）。現在は効果がありません。",
+    "langPacks.integrity": "オプションの言語パックはカタログの SHA-256 ダイジェストで検証されます。失敗または不正なパックは保存されません。"
   }
 }

@@ -68,6 +68,8 @@ public static class SkylineNative
     private static int lastFrameOriginalWidth = 0;
     private static int lastFrameOriginalHeight = 0;
     private static int lastFrameTick = 0;
+    private static int lastAppPid = 0;
+    private static string lastAppName = "";
 
     private static void RememberFrame(Bitmap bitmap, int width, int height, double scale, int vx, int vy, int vw, int vh)
     {
@@ -166,10 +168,10 @@ public static class SkylineNative
         return sig.ToString();
     }
 
-    private static Bitmap CaptureDesktop(int w, int h)
+    private static Bitmap CaptureDesktop(int w, int h, Bitmap reuse = null)
     {
         int[] vs = VirtualScreen();
-        Bitmap captured = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        Bitmap captured = (reuse != null && reuse.Width == w && reuse.Height == h) ? reuse : new Bitmap(w, h, PixelFormat.Format24bppRgb);
         try
         {
             using (Graphics g = Graphics.FromImage(captured))
@@ -195,12 +197,12 @@ public static class SkylineNative
         }
         catch
         {
-            captured.Dispose();
+            if (!ReferenceEquals(captured, reuse)) captured.Dispose();
             throw;
         }
     }
 
-    public static int[] Signature(int maxWidth, int maxHeight, out int width, out int height, out double scale, out int originalWidth, out int originalHeight, out int screenX, out int screenY)
+    public static string Signature(int maxWidth, int maxHeight, out int width, out int height, out double scale, out int originalWidth, out int originalHeight, out int screenX, out int screenY)
     {
         int maxBytes = 0;
         ClampCaptureOptions(ref maxWidth, ref maxHeight, ref maxBytes);
@@ -216,10 +218,13 @@ public static class SkylineNative
         width = Math.Max(1, (int)Math.Round((double)vw * s));
         height = Math.Max(1, (int)Math.Round((double)vh * s));
         scale = (double)width / (double)vw;
-        Bitmap captured = CaptureDesktop(width, height);
+        // Reuse the previous cached frame bitmap as the capture target when its
+        // size still matches so watch/observe sampling stops allocating a bitmap
+        // on every tick.
+        Bitmap captured = CaptureDesktop(width, height, lastFrameBitmap);
         try
         {
-            int[] luma = ReadLuma(captured);
+            string luma = LumaToString(ReadLuma(captured));
             RememberFrame(captured, width, height, scale, vx, vy, vw, vh);
             captured = null;
             return luma;
@@ -613,12 +618,17 @@ public static class SkylineNative
             uint pid;
             GetWindowThreadProcessId(h, out pid);
             if (pid == 0) return "";
-            using (System.Diagnostics.Process p = System.Diagnostics.Process.GetProcessById((int)pid))
+            int pidValue = (int)pid;
+            if (pidValue == lastAppPid && lastAppName.Length > 0) return lastAppName;
+            using (System.Diagnostics.Process p = System.Diagnostics.Process.GetProcessById(pidValue))
             {
-                return p.ProcessName ?? "";
+                string name = p.ProcessName ?? "";
+                lastAppPid = pidValue;
+                lastAppName = name;
+                return name;
             }
         }
-        catch { return ""; }
+        catch { lastAppPid = 0; lastAppName = ""; return ""; }
     }
 
     public static string ForegroundTitle()
@@ -725,7 +735,7 @@ while ($true) {
         $maxWidth = To-Int (Get-Arg $a 'maxWidth' 1280) 'maxWidth'
         $maxHeight = To-Int (Get-Arg $a 'maxHeight' 800) 'maxHeight'
         $w = 0; $h = 0; $scale = 1.0; $ow = 0; $oh = 0; $ox = 0; $oy = 0
-        $sig = [SkylineNative]::Signature($maxWidth, $maxHeight, [ref]$w, [ref]$h, [ref]$scale, [ref]$ow, [ref]$oh, [ref]$ox, [ref]$oy)
+        $sigText = [SkylineNative]::Signature($maxWidth, $maxHeight, [ref]$w, [ref]$h, [ref]$scale, [ref]$ow, [ref]$oh, [ref]$ox, [ref]$oy)
         $fg = [SkylineNative]::ForegroundTitle()
         $fgB64 = ''
         if ($fg.Length -gt 0) { $fgB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($fg)) }
@@ -733,7 +743,6 @@ while ($true) {
         $appB64 = ''
         if ($app.Length -gt 0) { $appB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($app)) }
         $sc = $scale.ToString([Globalization.CultureInfo]::InvariantCulture)
-        $sigText = (@($sig) -join ',')
         Write-Line ($mark + '{"type":"result","id":' + $id + ',"ok":true,"data":{"signature":[' + $sigText + '],"width":' + $w + ',"height":' + $h + ',"scale":' + $sc + ',"originalWidth":' + $ow + ',"originalHeight":' + $oh + ',"screenX":' + $ox + ',"screenY":' + $oy + ',"foregroundB64":"' + $fgB64 + '","foregroundAppB64":"' + $appB64 + '"}}')
         continue
       }
@@ -789,6 +798,80 @@ while ($true) {
         $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($textB64))
         $count = [SkylineNative]::TypeText($text)
         $result = [ordered]@{ chars = $count }
+      }
+      'batch' {
+        $steps = @(Get-Arg $a 'steps' @())
+        if ($steps.Count -eq 0) { throw 'steps is required' }
+        if ($steps.Count -gt 64) { throw 'too many steps' }
+        $durations = @()
+        $index = 0
+        foreach ($step in $steps) {
+          $index += 1
+          $act = [string](Get-Arg $step 'action' '')
+          $watch = [System.Diagnostics.Stopwatch]::StartNew()
+          try {
+            switch ($act) {
+              'move' {
+                $x = To-Int (Get-Arg $step 'x') 'x'
+                $y = To-Int (Get-Arg $step 'y') 'y'
+                [void][SkylineNative]::MoveTo($x, $y)
+              }
+              'click' {
+                $x = To-Int (Get-Arg $step 'x') 'x'
+                $y = To-Int (Get-Arg $step 'y') 'y'
+                $button = [string](Get-Arg $step 'button' 'left')
+                $clicks = To-Int (Get-Arg $step 'clicks' 1) 'clicks'
+                [void][SkylineNative]::Click($x, $y, $button, $clicks)
+              }
+              'drag' {
+                $x1 = To-Int (Get-Arg $step 'x1') 'x1'
+                $y1 = To-Int (Get-Arg $step 'y1') 'y1'
+                $x2 = To-Int (Get-Arg $step 'x2') 'x2'
+                $y2 = To-Int (Get-Arg $step 'y2') 'y2'
+                $button = [string](Get-Arg $step 'button' 'left')
+                [void][SkylineNative]::Drag($x1, $y1, $x2, $y2, $button)
+              }
+              'scroll' {
+                $dx = To-Num (Get-Arg $step 'dx' 0)
+                $dy = To-Num (Get-Arg $step 'dy' 0)
+                $hasPoint = $false
+                $x = 0; $y = 0
+                if ($null -ne (Get-Arg $step 'x' $null) -and $null -ne (Get-Arg $step 'y' $null)) {
+                  $hasPoint = $true
+                  $x = To-Int (Get-Arg $step 'x') 'x'
+                  $y = To-Int (Get-Arg $step 'y') 'y'
+                }
+                [void][SkylineNative]::Scroll($hasPoint, $x, $y, $dx, $dy)
+              }
+              'key' {
+                $key = [string](Get-Arg $step 'key' '')
+                if ($key.Trim().Length -eq 0) { throw 'key is required' }
+                if ($key.Length -gt 80) { throw 'key is too long' }
+                $repeat = To-Int (Get-Arg $step 'repeat' 1) 'repeat'
+                [SkylineNative]::PressKey($key, $repeat)
+              }
+              'type' {
+                $textB64 = [string](Get-Arg $step 'textB64' '')
+                if ($textB64.Length -eq 0) { throw 'text is required' }
+                if ($textB64.Length -gt 1048576) { throw 'text is too large' }
+                $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($textB64))
+                [void][SkylineNative]::TypeText($text)
+              }
+              'wait' {
+                $ms = To-Int (Get-Arg $step 'ms' 0) 'ms'
+                if ($ms -lt 0) { $ms = 0 }
+                if ($ms -gt 10000) { $ms = 10000 }
+                if ($ms -gt 0) { [System.Threading.Thread]::Sleep($ms) }
+              }
+              default { throw ('unsupported batch action: ' + $act) }
+            }
+          } catch {
+            throw ('batch step ' + $index + ' (' + $act + '): ' + $_.Exception.Message)
+          }
+          $watch.Stop()
+          $durations += [int][Math]::Round($watch.Elapsed.TotalMilliseconds)
+        }
+        $result = [ordered]@{ count = $steps.Count; durations = @($durations) }
       }
       'info' {
         $title = [SkylineNative]::ForegroundTitle()

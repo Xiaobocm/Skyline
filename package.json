@@ -1,6 +1,6 @@
 {
   "name": "dsh-skyline",
-  "version": "1.2.0-beta",
+  "version": "1.2.0",
   "description": "Skyline — liquid-glass desktop island, computer use, voice input and multi-agent tooling for DeepSeek Harness.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -67,8 +67,9 @@
     "test:agents": "node scripts/benchmark-agents.mjs",
     "test:security": "node scripts/test-security.mjs",
     "test:multi-model": "node scripts/test-multi-model.mjs",
+    "test:batch": "node scripts/test-batch.mjs",
     "bench:speed": "node scripts/benchmark-speed.mjs",
-    "check": "node --check src/host.js && node --check src/computer.js && node --check src/security.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node --check scripts/test-memory.mjs && node --check scripts/test-security.mjs && node --check scripts/test-multi-model.mjs && node --check scripts/benchmark-speed.mjs && node --check scripts/benchmark-project-agents.mjs && node scripts/build-locales.mjs --check && node scripts/test-memory.mjs && node scripts/test-security.mjs && node scripts/test-multi-model.mjs",
+    "check": "node --check src/host.js && node --check src/computer.js && node --check src/security.js && node --check src/wake.js && node --check src/recognizer.js && node --check src/island.js && node --check nexa/nexa_core.js && node --check nexa/nexa_lite.js && node --check nexa/nexa_max.js && node --check web/client.js && node --check scripts/test-memory.mjs && node --check scripts/test-security.mjs && node --check scripts/test-multi-model.mjs && node --check scripts/test-batch.mjs && node --check scripts/benchmark-speed.mjs && node --check scripts/benchmark-project-agents.mjs && node scripts/build-locales.mjs --check && node scripts/test-memory.mjs && node scripts/test-security.mjs && node scripts/test-multi-model.mjs && node scripts/test-batch.mjs",
     "build:zips": "node scripts/build-zips.mjs"
   },
   "dependencies": {

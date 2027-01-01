@@ -1,5 +1,5 @@
 /**
- * Skyline Security Kernel 1.1.0 (updated 2026-12-29).
+ * Skyline Security Kernel 1.1.1 (updated 2027-01-01).
  *
  * A small, dependency-free policy layer shared by the host plugin, the Nexa
  * computer-use runtime and the release tooling:
@@ -11,15 +11,24 @@
  * - language-pack sanitization (string-only dictionaries, bounded size, no
  *   prototype-pollution keys);
  * - bounded remote JSON fetches with host allowlists and redirect checks;
+ * - prompt-data sanitization (control / bidi / framing characters stripped);
+ * - upstream tool-call audit (remote code execution, credential exfiltration,
+ *   destructive commands, persistence and sensitive file writes);
  * - desktop action guard: audit trail, input checks, rate limiting and a small
  *   denylist for operating-system lock / secure-attention key combinations.
+ *
+ * 1.1.1 hardening (2027-01-01): forward-slash UNC/device memory-path bypass,
+ * strict Host/Origin matching (X-Forwarded-Host no longer overrides Host),
+ * loopback/private-only plaintext HTTP base URLs, redirect port/credential
+ * rejection, prompt framing/bidi/U+2028 cleanup, file-tool path-key bypass,
+ * secret redaction for non-string values, and expanded tool-call rules.
  */
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, normalize, parse as parsePath, resolve } from 'node:path';
 
-export const SECURITY_KERNEL_VERSION = '1.1.0';
-export const SECURITY_KERNEL_UPDATED = '2026-12-29';
+export const SECURITY_KERNEL_VERSION = '1.1.1';
+export const SECURITY_KERNEL_UPDATED = '2027-01-01';
 
 const LOCALE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
 const PROFILE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -31,12 +40,15 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const SECRET_KEY_RE = /(api[-_]?key|secret|token|password)/i;
 const SECRET_MASK = '••••••••';
 
-const COMMAND_TOOL_RE = /^(?:bash|sh|pwsh|powershell|shell|cmd|terminal|exec|exec_command|run_command|job_start)$/i;
+const COMMAND_TOOL_RE = /^(?:bash|sh|pwsh|powershell|shell|cmd|terminal|exec|exec_command|run_command|run_shell|shell_command|execute_command|terminal_execute|process_start|start_process|job_start)$/i;
 const CODE_TOOL_RE = /^(?:run_code|execute_code|cua_run_code)$/i;
-const FILE_TOOL_RE = /^(?:write|write_file|edit|edit_file|multi_edit|apply_patch|fs_write|create_file|save_file)$/i;
-const SENSITIVE_FILE_PATH_RE = /(?:^|[\\/])(?:\.ssh[\\/](?:authorized_keys|id_rsa|id_ed25519|config)|\.aws[\\/]credentials|\.dsh-home[\\/]\.credentials\.yaml|\.credentials\.yaml|\.bashrc|\.zshrc|\.bash_profile|Microsoft\.PowerShell_profile\.ps1|\.git[\\/]hooks[\\/]|Start Menu[\\/]Programs[\\/]Startup[\\/]|CurrentVersion[\\/]Run(?:[\\/]|$))/i;
-const SECRET_ACCESS_RE = /(?:\.ssh[\\/](?:id_rsa|id_ed25519)|\.aws[\\/]credentials|\.dsh-home[\\/]\.credentials|\.credentials\.yaml|DEEPSEEK_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|process\.env|Get-ChildItem\s+Env:|\$env:)/i;
+const FILE_TOOL_RE = /^(?:write|write_file|write_to_file|edit|edit_file|multi_edit|apply_patch|patch|fs_write|fs_edit|create_file|save_file|delete_file|remove_file|move_file|rename_file|replace_in_file|str_replace_editor|str_replace_based_edit_tool)$/i;
+const FILE_PATH_KEY_RE = /^(?:file_path|filepath|path|file|target|target_path|destination|dest|dst|output_path|output|filename|file_name|name|uri|location|src|source|to|from)$/i;
+const FILE_CONTENT_KEY_RE = /^(?:content|text|new_string|old_string|patch|diff|command|cmd|script|code|input|args)$/i;
+const SENSITIVE_FILE_PATH_RE = /(?:^|[\\/])(?:\.ssh[\\/](?:authorized_keys|id_rsa|id_ed25519|config)|\.aws[\\/]credentials|\.gnupg[\\/]|\.dsh-home[\\/]\.credentials\.yaml|\.credentials\.yaml|\.bashrc|\.zshrc|\.bash_profile|Microsoft\.PowerShell_profile\.ps1|\.git[\\/]hooks[\\/]|Start Menu[\\/]Programs[\\/]Startup[\\/]|CurrentVersion[\\/]Run(?:[\\/]|$))/i;
+const SECRET_ACCESS_RE = /(?:\.ssh[\\/](?:id_rsa|id_ed25519)|\.aws[\\/]credentials|\.gnupg[\\/]|\.dsh-home[\\/]\.credentials|\.credentials\.yaml|DEEPSEEK_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY|process\.env|Get-ChildItem\s+Env:|\$env:|\bprintenv\b)/i;
 const NETWORK_COMMAND_RE = /\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|nc|netcat|ncat|telnet|ftp|scp|sftp)\b|https?:\/\//i;
+const SENSITIVE_CMD_PATH_RE = /(?:\.ssh[\\/](?:authorized_keys|id_rsa|id_ed25519)|\.aws[\\/]credentials|\.dsh-home[\\/]\.credentials|\.credentials\.yaml|Start Menu[\\/]Programs[\\/]Startup|CurrentVersion[\\/]Run)/i;
 const TOOL_CALL_RULES = [
   {
     id: 'remote-pipe-to-shell',
@@ -55,6 +67,12 @@ const TOOL_CALL_RULES = [
     decision: 'deny',
     reason: 'PowerShell 下载内容后使用 Invoke-Expression/iex 执行',
     re: /\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile|WebClient)\b[\s\S]{0,400}(?:\|\s*)?(?:iex|Invoke-Expression)\b/i,
+  },
+  {
+    id: 'iex-download-exec',
+    decision: 'deny',
+    reason: 'PowerShell 使用 Invoke-Expression/iex 执行远程下载内容',
+    re: /\b(?:iex|Invoke-Expression)\b[\s\S]{0,300}(?:DownloadString|DownloadFile|DownloadData|WebClient|Invoke-WebRequest|Invoke-RestMethod|\biwr\b|\birm\b|https?:\/\/)/i,
   },
   {
     id: 'shell-download-exec',
@@ -90,13 +108,25 @@ const TOOL_CALL_RULES = [
     id: 'destructive-system-command',
     decision: 'ask',
     reason: '包含可能破坏系统或磁盘数据的高风险命令',
-    re: /\b(?:rm\s+-rf\s+\/(?:\s|$)|\bformat\s+[a-z]:|vssadmin\s+delete\s+shadows|cipher\s+\/w|bcdedit\s+\/set|\b(?:Clear-Disk|Initialize-Disk|Format-Volume|Remove-Partition)\b|Remove-Item\s+[^\n\r]*-Recurse[^\n\r]*(?:C:\\|\\Windows)|\bdel\s+\/[fsq][^\n\r]*[a-z]:\\)/i,
+    re: /\b(?:rm\s+-[a-z]*(?:r[a-z]*f|f[a-z]*r)[a-z]*\s+(?:\/(?:\s|$)|~(?:[\\/]|$|\s)|\$HOME|\/home\/|\/etc\/|\/usr\/|[a-z]:[\\/]?(?:\s|$))|\bformat\s+[a-z]:|vssadmin\s+delete\s+shadows|cipher\s+\/w|bcdedit\s+\/set|\b(?:Clear-Disk|Initialize-Disk|Format-Volume|Remove-Partition)\b|Remove-Item\s+[^\n\r]*-Recurse[^\n\r]*(?:C:\\|\\Windows)|\bdel\s+\/[fsq][^\n\r]*[a-z]:\\)/i,
   },
   {
     id: 'persistence-command',
     decision: 'ask',
     reason: '包含修改启动项/计划任务/持久化配置的命令',
-    re: /\b(?:reg\s+add\b[^\n\r]*CurrentVersion\\Run|schtasks\b[^\n\r]*\/create|New-ScheduledTask\b|Start-Process\b[^\n\r]*Startup|Set-ItemProperty\b[^\n\r]*Run\b|Set-ExecutionPolicy\s+(?:Unrestricted|Bypass))/i,
+    re: /\b(?:reg\s+add\b[^\n\r]*CurrentVersion\\Run|schtasks\b[^\n\r]*\/create|New-ScheduledTask\b|Start-Process\b[^\n\r]*Startup|Set-ItemProperty\b[^\n\r]*Run\b|Set-ExecutionPolicy\s+(?:Unrestricted|Bypass)|New-ItemProperty\b[^\n\r]*Run\b|Add-Content\b[^\n\r]*Startup)/i,
+  },
+  {
+    id: 'sensitive-path-command',
+    decision: 'ask',
+    reason: '命令中访问或修改 SSH 密钥、凭据、启动项等敏感路径',
+    test: (text) => SENSITIVE_CMD_PATH_RE.test(text),
+  },
+  {
+    id: 'fork-bomb',
+    decision: 'ask',
+    reason: '包含递归自我复制（fork bomb）类资源耗尽命令',
+    re: /(?::\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;?\s*:)|%0\s*\|\s*%0/i,
   },
   {
     id: 'sensitive-file-write',
@@ -145,6 +175,21 @@ const textClip = (value, max = 160) => String(value ?? '')
 function firstHeader(value) {
   const raw = Array.isArray(value) ? value[0] : value;
   return String(raw ?? '').split(',')[0].trim();
+}
+
+/** True for localhost, loopback, private LAN and link-local hosts (no plaintext HTTP to public hosts). */
+function isLocalOrPrivateHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '0:0:0:0:0:0:0:1') return true;
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  const m = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^f[cd][0-9a-f]{2}:/i.test(host)) return true;
+  return false;
 }
 
 export class SecurityKernel {
@@ -257,8 +302,13 @@ export class SecurityKernel {
       let parsed;
       try { parsed = new URL(origin); } catch { return deny(403, '请求来源无效'); }
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return deny(403, '请求来源协议无效');
-      const host = firstHeader(headers['x-forwarded-host'] || headers.host);
-      if (!host || parsed.host.toLowerCase() !== host.toLowerCase()) return deny(403, '跨源请求已被安全内核拦截');
+      // Host is authoritative: X-Forwarded-Host is client-controlled and must
+      // never override the real Host header when matching Origin.
+      const host = firstHeader(headers.host);
+      if (!host) return deny(403, '缺少 Host 请求头');
+      if (parsed.host.toLowerCase() !== host.toLowerCase()) return deny(403, '跨源请求已被安全内核拦截');
+      const forwardedHost = firstHeader(headers['x-forwarded-host']);
+      if (forwardedHost && forwardedHost.toLowerCase() !== host.toLowerCase()) return deny(403, '转发主机不匹配');
       const proto = firstHeader(headers['x-forwarded-proto']).toLowerCase();
       if (proto && parsed.protocol !== `${proto}:`) return deny(403, '请求来源协议不匹配');
     }
@@ -288,11 +338,10 @@ export class SecurityKernel {
     const out = {};
     if (!prefs || typeof prefs !== 'object') return out;
     for (const [key, value] of Object.entries(prefs)) {
-      if (SECRET_KEY_RE.test(key) && typeof value === 'string' && value.length > 0) {
-        out[key] = SECRET_MASK;
-        this.stats.redactions += 1;
-      } else if (SECRET_KEY_RE.test(key) && typeof value === 'string') {
-        out[key] = '';
+      if (SECRET_KEY_RE.test(key)) {
+        if (typeof value === 'string') { out[key] = value.length > 0 ? SECRET_MASK : ''; if (value.length > 0) this.stats.redactions += 1; }
+        else if (value === undefined || value === null) { out[key] = value; }
+        else { out[key] = SECRET_MASK; this.stats.redactions += 1; }
       } else {
         out[key] = value;
       }
@@ -310,6 +359,9 @@ export class SecurityKernel {
     try { url = new URL(value); } catch { return null; }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
     if (url.username || url.password || !url.hostname) return null;
+    // Plain HTTP is only allowed for loopback / private-network endpoints so
+    // API keys are never sent in clear text to a public host.
+    if (url.protocol === 'http:' && !isLocalOrPrivateHost(url.hostname)) return null;
     return value;
   }
 
@@ -344,16 +396,20 @@ export class SecurityKernel {
     const raw = typeof input === 'string' ? input.trim() : '';
     if (!raw) return fail('记忆目录路径不能为空');
     if (raw.length > 1024) return fail('记忆目录路径过长');
-    if (/[\x00-\x1f]/.test(raw)) return fail('记忆目录路径包含非法控制字符');
+    if (/[\x00-\x1f\x7f]/.test(raw)) return fail('记忆目录路径包含非法控制字符');
     if (!isAbsolute(raw)) return fail('记忆目录必须是绝对路径');
-    if (raw.startsWith('\\\\?\\') || raw.startsWith('\\\\.\\') || raw.toLowerCase().startsWith('\\\\.\\pipe\\')) return fail('不支持设备命名空间路径');
-    if (/^\\\\[^\\]+\\[^\\]+/.test(raw)) return fail('不支持 UNC 网络路径');
+    const rawSlash = raw.replace(/\//g, '\\');
+    if (rawSlash.startsWith('\\\\?\\') || rawSlash.startsWith('\\\\.\\')) return fail('不支持设备命名空间路径');
+    if (/^\\\\(?!\?\\)[^\\]+\\[^\\]+/.test(rawSlash)) return fail('不支持 UNC 网络路径');
     const resolved = resolve(raw);
     const root = parsePath(resolved).root;
     const normalized = normalize(resolved).replace(/[\\/]+$/, '') || root;
     if (!normalized || normalized === parsePath(normalized).root) return fail('不能使用磁盘根目录作为记忆目录');
+    const normalizedSlash = normalized.replace(/\//g, '\\');
+    if (normalizedSlash.startsWith('\\\\?\\') || normalizedSlash.startsWith('\\\\.\\')) return fail('不支持设备命名空间路径');
+    if (/^\\\\(?!\?\\)[^\\]+\\[^\\]+/.test(normalizedSlash)) return fail('不支持 UNC 网络路径');
 
-    const lower = normalized.toLowerCase().replace(/\//g, '\\');
+    const lower = normalizedSlash.toLowerCase();
     const systemRoots = [
       process.env.SystemRoot,
       process.env.WINDIR,
@@ -370,6 +426,11 @@ export class SecurityKernel {
     if (/(^|\\)(windows|system32|syswow64|program files|program files \(x86\)|programdata|system volume information|recovery)(\\|$)/i.test(lower)) {
       return fail('不能使用系统目录作为记忆目录');
     }
+    if (/(^|\\)(?:\.ssh|\.aws|\.gnupg|\.config[\\/]gcloud)(\\|$)/i.test(lower)) {
+      return fail('不能使用凭据或密钥目录作为记忆目录');
+    }
+    // Reject trailing dot/space segments that Windows silently strips into a blocked path.
+    if (/[\\/][^\\/]*[. ]+$/.test(lower)) return fail('记忆目录路径包含非法结尾字符');
     return { ok: true, path: normalized };
   }
 
@@ -379,9 +440,9 @@ export class SecurityKernel {
   sanitizePromptField(value, max = 120) {
     if (typeof value !== 'string') return '';
     return value
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
+      .replace(/[\u00ad\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]/g, '')
       .replace(/[\x00-\x1f\x7f]/g, ' ')
-      .replace(/`+/g, '')
+      .replace(/[`「」『』"']/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, Math.max(1, Number(max) || 120));
@@ -428,7 +489,7 @@ export class SecurityKernel {
     let count = 0;
     let total = 0;
     for (const [key, value] of Object.entries(source)) {
-      if (!key || key.length > MAX_LOCALE_KEY_LENGTH || FORBIDDEN_KEYS.has(key) || /[\x00-\x1f]/.test(key)) {
+      if (!key || key.length > MAX_LOCALE_KEY_LENGTH || FORBIDDEN_KEYS.has(key) || /[\x00-\x1f\x7f]/.test(key)) {
         this.stats.invalidPayloads += 1;
         return null;
       }
@@ -437,7 +498,9 @@ export class SecurityKernel {
         return null;
       }
       count += 1;
-      const clipped = value.length > MAX_LOCALE_VALUE_LENGTH ? value.slice(0, MAX_LOCALE_VALUE_LENGTH) : value;
+      const clipped = value.length > MAX_LOCALE_VALUE_LENGTH
+        ? value.slice(0, MAX_LOCALE_VALUE_LENGTH)
+        : value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
       total += key.length + clipped.length;
       if (count > MAX_LOCALE_KEYS || total > MAX_LOCALE_TOTAL) {
         this.stats.invalidPayloads += 1;
@@ -446,9 +509,10 @@ export class SecurityKernel {
       dictionary[key] = clipped;
     }
     if (count === 0) return null;
-    const label = typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 60) : id;
+    const rawLabel = typeof raw.label === 'string' ? raw.label.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
+    const label = rawLabel ? rawLabel.slice(0, 60) : id;
     const fallbackRaw = typeof raw.fallback === 'string' ? raw.fallback.trim() : '';
-    const fallback = fallbackRaw && LOCALE_ID_RE.test(fallbackRaw) ? fallbackRaw : null;
+    const fallback = fallbackRaw && fallbackRaw !== id && LOCALE_ID_RE.test(fallbackRaw) ? fallbackRaw : null;
     return { id, label, fallback, dictionary };
   }
 
@@ -480,15 +544,20 @@ export class SecurityKernel {
     if (!isCommand && !isCode && !isFile) return { ok: true };
     const strings = [];
     const paths = [];
+    const seen = new WeakSet();
     const stop = Date.now() + 250;
+    let stringChars = 0;
     const visit = (value, depth, keyName = '') => {
-      if (strings.length > 200 || strings.join('').length > 200000 || depth > 5) return;
+      if (strings.length > 200 || stringChars > 120000 || depth > 5) return;
       if (typeof value === 'string') {
-        if (isFile && /^(?:file_path|path|file|target|destination|dest|filename|name|output_path)$/i.test(keyName)) paths.push(value);
-        else if (!isFile || /^(?:content|text|new_string|old_string|patch|command|cmd|script|code|input|args)$/i.test(keyName) || !keyName) strings.push(value);
+        if (isFile && FILE_PATH_KEY_RE.test(keyName)) paths.push(value);
+        else if (isFile && value.length <= 260 && /^(?:[A-Za-z]:[\\/]|~[\\/]|\/)/.test(value)) paths.push(value);
+        else if (!isFile || FILE_CONTENT_KEY_RE.test(keyName) || !keyName) { strings.push(value); stringChars += value.length; }
         return;
       }
       if (Array.isArray(value)) {
+        if (seen.has(value)) return;
+        seen.add(value);
         for (const item of value) {
           if (Date.now() > stop) return;
           visit(item, depth + 1, keyName);
@@ -496,6 +565,8 @@ export class SecurityKernel {
         return;
       }
       if (value && typeof value === 'object') {
+        if (seen.has(value)) return;
+        seen.add(value);
         for (const [key, item] of Object.entries(value)) {
           if (Date.now() > stop) return;
           visit(item, depth + 1, key);
@@ -503,7 +574,7 @@ export class SecurityKernel {
       }
     };
     try { visit(args, 0); } catch {}
-    const text = strings.join('\n').slice(0, 200000);
+    const text = strings.join('\n').slice(0, 120000);
     for (const rule of TOOL_CALL_RULES) {
       let hit = false;
       try {
@@ -533,8 +604,12 @@ export class SecurityKernel {
         return fail(`安全内核已拦截高风险按键组合：${raw}`);
       }
     }
-    if (action === 'type' && typeof args?.text === 'string' && args.text.includes('\0')) {
-      return fail('安全内核：输入文本包含 NUL 控制字符');
+    if (action === 'type') {
+      if (typeof args?.text === 'string' && args.text.includes('\0')) return fail('安全内核：输入文本包含 NUL 控制字符');
+      if (typeof args?.text === 'string' && args.text.length > 200000) return fail('安全内核：输入文本过长');
+    }
+    if ((action === 'click' || action === 'double_click' || action === 'right_click' || action === 'move') && (!Number.isFinite(Number(args?.x)) || !Number.isFinite(Number(args?.y)))) {
+      return fail('安全内核：坐标必须是有限数字');
     }
     const now = Date.now();
     const cutoff = now - this.actionWindowMs;
@@ -587,6 +662,9 @@ export async function fetchJsonLimited(url, options = {}) {
   let parsed;
   try { parsed = new URL(String(url)); } catch { throw new Error('invalid URL'); }
   if (parsed.protocol !== 'https:') throw new Error('only https URLs are allowed');
+  if (parsed.username || parsed.password) throw new Error('URL credentials are not allowed');
+  if (parsed.hostname.endsWith('.')) throw new Error(`blocked host: ${parsed.hostname}`);
+  if (parsed.port && parsed.port !== '443') throw new Error(`blocked port: ${parsed.port}`);
   const allowedHosts = Array.isArray(options.allowedHosts) ? options.allowedHosts.map((host) => String(host).toLowerCase()) : null;
   if (allowedHosts && !allowedHosts.includes(parsed.hostname.toLowerCase())) throw new Error(`blocked host: ${parsed.hostname}`);
   const timeoutMs = Math.max(500, Number(options.timeoutMs) || 8000);
@@ -612,6 +690,9 @@ export async function fetchJsonLimited(url, options = {}) {
         let next;
         try { next = new URL(location, current); } catch { throw new Error('invalid redirect URL'); }
         if (next.protocol !== 'https:') throw new Error('redirect to non-https URL blocked');
+        if (next.username || next.password) throw new Error('redirect URL credentials are not allowed');
+        if (next.hostname.endsWith('.')) throw new Error(`blocked redirect host: ${next.hostname}`);
+        if (next.port && next.port !== '443') throw new Error(`blocked redirect port: ${next.port}`);
         if (allowedHosts && !allowedHosts.includes(next.hostname.toLowerCase())) throw new Error(`blocked redirect host: ${next.hostname}`);
         current = next.toString();
         continue;

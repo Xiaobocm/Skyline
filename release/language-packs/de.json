@@ -52,6 +52,10 @@
     "footer.github": "Projekt auf GitHub",
     "footer.checkUpdate": "Auf Updates prüfen",
     "footer.buildDate": "Build-Datum",
-    "footer.version": "Version"
+    "footer.version": "Version",
+    "multi.beta": "Beta (experimentell)",
+    "multi.betaNote": "Beta-Funktion: nicht in die Hauptentwicklung übernommen und ob sie bleibt ist unentschieden – nicht übermäßig darauf verlassen oder als einzige Lösung nutzen.",
+    "multi.needChannel": "Die Multi-Modell-Strategie ist aktiviert, aber es gibt keinen nutzbaren Kanal (aktiviert und mit Anbieter und Modell); derzeit ohne Wirkung.",
+    "langPacks.integrity": "Optionale Sprachpakete werden anhand der SHA-256-Prüfsummen im Katalog verifiziert; fehlerhafte Pakete werden nie lokal gespeichert."
   }
 }
